@@ -1,4 +1,4 @@
-# Paper Gothic
+# Gothic Ornament
 
 Gothic buildings of cut, folded, and stacked paper, drawn in ink and watercolor by code. Every number makes another piece, and you can watch it being drawn.
 

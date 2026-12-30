@@ -659,7 +659,7 @@ void main() {
     dim($('back'), !past.length)
     const word = `#${k.word}-${now.seed}`
     if (location.hash !== word) history.replaceState(null, '', word)
-    document.title = `${k.name} ${now.seed} · Paper Gothic`
+    document.title = `${k.name} ${now.seed} · Gothic Ornament`
   }
   const brightness = c => c.map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0)
   const CREAM = brightness([246 / 255, 239 / 255, 224 / 255])
@@ -710,7 +710,7 @@ void main() {
     const side = Math.min(touch ? 2048 : 3000, screen.most)
     const picture = screen.picture(d, side)
     const blob = await new Promise(done => picture.toBlob(done, 'image/jpeg', 0.95))
-    ready = { d: d0, file: new File([blob], `paper-gothic-${KINDS[d0.kind].word}-${d0.seed}.jpg`, { type: 'image/jpeg' }) }
+    ready = { d: d0, file: new File([blob], `gothic-ornament-${KINDS[d0.kind].word}-${d0.seed}.jpg`, { type: 'image/jpeg' }) }
     saving = false
     dim($('save'), false)
     wake()
@@ -738,7 +738,7 @@ void main() {
   }
 
   const asked_still = matchMedia('(prefers-reduced-motion: reduce)')
-  const MOTION = 'paper-gothic-motion'
+  const MOTION = 'gothic-ornament-motion'
   const kept_motion = () => { try { return localStorage.getItem(MOTION) } catch { return null } }
   let still = kept_motion() ? kept_motion() === 'off' : asked_still.matches
   function set_motion() {
