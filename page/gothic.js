@@ -837,6 +837,7 @@ void main() {
     }
     $('help').onclick = () => { guide.showModal(); $('guide-text').scrollTop = 0 }
     $('shut').onclick = () => guide.close()
+    guide.onclose = () => $('help').focus()
     guide.onclick = e => { if (e.target === guide) guide.close() }
   }
   function fetch_pen() {
