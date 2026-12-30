@@ -1,0 +1,93 @@
+namespace ornament
+
+pub struct Plate {
+    pub kit: Kit
+    pub colors: Colors
+    pub day: Daylight = Daylight {}
+    pub hand: Hand = Hand {}
+    pub tint: Tint = Tint {}
+    pub words: str = ""
+}
+pub fn Plate.new(move kit: Kit) -> Plate { Plate { kit, colors: Colors.new() } }
+
+@derive(Copy)
+pub struct Cut { pub x: f32 = 0.0, pub y: f32 = 0.0, pub w: f32 = 0.0, pub h: f32 = 0.0 }
+
+fn Cut.frame(c: Cut, ppm: f32) -> Frame {
+    Frame { w: (c.w * ppm + 0.5).to_u64(), h: (c.h * ppm + 0.5).to_u64(), ppm, cx: (c.w * 0.5 - c.x) * ppm, cy: (c.h * 0.5 + c.y) * ppm }
+}
+
+pub struct Drawn {
+    pub fr: Frame
+    pub wash: Wash
+    pub lines: Drawing
+    pub kinds: Vec<u64>
+    pub inks: Vec<V3>
+    pub high: Vec<f32>
+    pub eye: f32
+    pub main: V3
+    pub words: str
+    pub took: Vec<u64>
+}
+
+pub fn draw(move p: Plate, dots: f32, part: Cut) -> Drawn needs { std.tasks.Tasks } {
+    p.colors.stir()
+    let whole = p.kit.sheet
+    let fr = if part.w > 0.0 { part } else { Cut { x: whole.x, y: whole.y, w: whole.z, h: whole.z } }.frame(dots / whole.z)
+    let clock = std.perf.now_ns()
+    let took: Vec<u64> = []
+    p.kit.look_through()
+    let land = relief_of(p.kit, fr)
+    lap(mut took, mut clock)
+    let spots = look_once(land, p.kit, fr)
+    lap(mut took, mut clock)
+    land.settle()
+    let glows = light_all(land, spots, p.colors.looks, p.colors.paints, p.day)
+    lap(mut took, mut clock)
+    let tone = tones(spots, glows, p.colors, p.hand)
+    lap(mut took, mut clock)
+    let lines = Drawing.new()
+    let kinds: Vec<u64> = [0]
+    lines.append(hatch(spots, tone, p.colors, fr, p.hand))
+    kinds.push(lines.strokes.len())
+    lap(mut took, mut clock)
+    let edge = edges(spots, p.colors, fr)
+    lines.append(outline(edge, spots, tone, p.colors, fr))
+    kinds.push(lines.strokes.len())
+    lap(mut took, mut clock)
+    lines.append(heighten(edge, spots, glows, tone, p.colors, fr, 1.0))
+    kinds.push(lines.strokes.len())
+    lap(mut took, mut clock)
+    let wash = lay_wash(spots, glows, p.colors.looks, p.colors.paints, p.day, fr, p.tint, p.hand)
+    lap(mut took, mut clock)
+    let high: Vec<f32> = [if s.deep < 0.0 { 0.0 } else { 100.0 - s.deep } for s in spots]
+    let main = main_color(spots, p.colors.paints)
+    Drawn { fr, wash, lines, kinds, inks: p.colors.inks, high, eye: p.kit.eye.z, main, words: p.words, took }
+}
+fn main_color(spots: [Spot], paints: [V3]) -> V3 {
+    let seen = Vec.filled<f32>(paints.len(), 0.0)
+    for s in spots { if s.deep >= 0.0 { seen[s.dye.to_u64()] = seen[s.dye.to_u64()] + 1.0 } }
+    let heap = Vec.filled<f32>(12, 0.0)
+    let mix_ = Vec.filled<V3>(12, V3 {})
+    for i in 1..paints.len() {
+        let c = paints[i]
+        let top = max(c.x, max(c.y, c.z))
+        let low = min(c.x, min(c.y, c.z))
+        let d = top - low
+        if seen[i] < 1.0 || d < 0.004 { continue }
+        let hue = if top == c.x { (c.y - c.z) / d } else if top == c.y { 2.0 + (c.z - c.x) / d } else { 4.0 + (c.x - c.y) / d }
+        if hue < 0.0 { hue += 6.0 }
+        let w = seen[i] * (d / top) * (d / top) * if hue > 0.35 && hue < 1.45 { 0.22 } else { 1.0 }
+        let at = (hue * 2.0).to_u64() % 12
+        heap[at] = heap[at] + w
+        mix_[at] = mix_[at].go(c, w)
+    }
+    let best: u64 = 0
+    for i in 1..12 { if heap[i] > heap[best] { best = i } }
+    if heap[best] <= 0.0 { v3(0.20, 0.03, 0.05) } else { mix_[best].mul(1.0 / heap[best]) }
+}
+fn lap(mut took: Vec<u64>, mut clock: u64) {
+    let now = std.perf.now_ns()
+    took.push((now - clock) / 1000)
+    clock = now
+}

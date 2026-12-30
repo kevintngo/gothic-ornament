@@ -1,0 +1,165 @@
+namespace ornament
+
+pub const CORNER: u64 = 16
+pub const TICKS: u64 = 256
+pub const SLOWEST: f32 = 0.10
+
+pub struct Ribbons {
+    pub corners: Vec<u8>
+    pub marks: Vec<u32>
+}
+
+@inline
+fn put16(mut to: Vec<u8>, v: u32) { to.push((v & 255).to_u8()); to.push((v >> 8 & 255).to_u8()) }
+@inline
+fn small(x: f32) -> u8 { ((min(max(x, -1.98), 1.98) * 64.0 + 256.5).to_u32() & 255).to_u8() }
+
+@inline(always)
+pub fn nearness(z: f32, eye: f32) -> f32 { z / (eye - z) }
+
+pub fn Drawn.reach(d: Drawn) -> V2 {
+    let lo: f32 = 0.0
+    let hi: f32 = 0.0
+    for z in d.high { lo = min(lo, z); hi = max(hi, z) }
+    v2(nearness(lo, d.eye), max(nearness(hi, d.eye), nearness(lo, d.eye) + 0.001))
+}
+
+fn pair(mut to: Vec<u8>, q: Dab, n: V2, unit_: f32, dots: f32, cap: u32, when: f32, rgba: [u8; 4], twice: u64, side0: bool) {
+    let x = (sat((q.x / dots + 0.05) / 1.1) * 65535.0 + 0.5).to_u32()
+    let y = (sat((q.y / dots + 0.05) / 1.1) * 65535.0 + 0.5).to_u32()
+    let r = min(q.w * 0.5 / unit_ + 0.5, 255.0).to_u8()
+    let t = (sat(when) * 65535.0 + 0.5).to_u32()
+    for go in 0..twice {
+        let left = (go % 2 == 0) == side0
+        put16(mut to, x)
+        put16(mut to, y)
+        to.push(small(n.x))
+        to.push(small(n.y))
+        to.push(r)
+        to.push((if left { 1 + cap } else { 129 + cap }).to_u8())
+        put16(mut to, t)
+        put16(mut to, 0)
+        for c in rgba { to.push(c) }
+    }
+}
+
+pub fn Drawn.ribbons(d: Drawn) -> Ribbons {
+    let n = d.lines.strokes.len()
+    let dots = f(d.fr.w)
+    let unit_ = dots / 28000.0
+    let reach = d.reach()
+    let start = Vec.filled<f32>(n, 0.0)
+    let long = Vec.filled<f32>(n, 0.0)
+    let kind: u64 = 0
+    for i in 0..n {
+        while kind + 1 < d.kinds.len() && i >= d.kinds[kind + 1] { kind += 1 }
+        let s = d.lines.strokes[i]
+        let far: f32 = 0.0
+        for j in s.from.to_u64()..(s.from + s.count).to_u64() - 1 {
+            let a = d.lines.dabs[j]
+            let b = d.lines.dabs[j + 1]
+            far += sqrt((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y))
+        }
+        long[i] = far
+        let m = d.lines.dabs[(s.from + s.count / 2).to_u64()]
+        let at = umin(max(m.y, 0.0).to_u64(), d.fr.h - 1) * d.fr.w + umin(max(m.x, 0.0).to_u64(), d.fr.w - 1)
+        let deep = 1.0 - (nearness(d.high[at], d.eye) - reach.x) / (reach.y - reach.x)
+        let luck = unit(hash2(i.to_u32(), 77))
+        start[i] = match kind {
+            0 => 0.17 + 0.42 * deep + 0.09 * luck
+            1 => 0.36 * deep + 0.05 * luck
+            2 => 0.24 + 0.40 * deep + 0.09 * luck
+            3 => 0.30 + 0.40 * deep + 0.09 * luck
+            _ => 0.74 + 0.16 * luck
+        }
+    }
+    let count = Vec.filled<u32>(TICKS + 1, 0)
+    for t in start { let q = umin((t * f(TICKS)).to_u64(), TICKS - 1); count[q + 1] = count[q + 1] + 1 }
+    for i in 0..TICKS { count[i + 1] = count[i + 1] + count[i] }
+    let order = Vec.filled<u32>(n, 0)
+    let next = count.clone()
+    for i in 0..n { let q = umin((start[i] * f(TICKS)).to_u64(), TICKS - 1); order[next[q].to_u64()] = i.to_u32(); next[q] = next[q] + 1 }
+    let inks: Vec<[u8; 3]> = [[(to_screen(c.x) * 255.0 + 0.5).to_u8(), (to_screen(c.y) * 255.0 + 0.5).to_u8(), (to_screen(c.z) * 255.0 + 0.5).to_u8()] for c in d.inks]
+    let out = Vec.with_capacity<u8>((d.lines.dabs.len() * 4 + n * 6) * CORNER)
+    let line: Vec<Dab> = []
+    let marks: Vec<u32> = []
+    let tick: u64 = 0
+    for o in 0..n {
+        while tick <= TICKS && o >= count[tick].to_u64() { marks.push((out.len() / CORNER).to_u32()); tick += 1 }
+        let i = order[o].to_u64()
+        let s = d.lines.strokes[i]
+        let c = inks[s.ink.to_u64()]
+        let rgba: [u8; 4] = [c[0], c[1], c[2], (sat(s.strong) * 255.0 + 0.5).to_u8()]
+        supple(d.lines.dabs, s, 1.0, mut line)
+        let last = line.len() - 1
+        let t0 = start[i]
+        let span = min(0.012 + long[i] / dots * 0.16, SLOWEST)
+        let gone: f32 = 0.0
+        let run = V2 {}
+        for j in 0..last + 1 {
+            let q = line[j]
+            let ahead = run
+            if j < last {
+                let b = line[j + 1]
+                let g = v2(b.x - q.x, b.y - q.y)
+                let l = g.len()
+                if l > 0.0001 { ahead = g.mul(1.0 / l) }
+                if j == 0 { run = ahead }
+            }
+            let when = t0 + span * (if long[i] > 0.0 { gone / long[i] } else { 0.0 })
+            if j == 0 {
+                let m = ahead.left()
+                pair(mut out, q, m, unit_, dots, 1, when, rgba, 1, true)
+                pair(mut out, q, m, unit_, dots, 1, when, rgba, 2, true)
+                pair(mut out, q, m, unit_, dots, 0, when, rgba, 2, true)
+            } else if j == last {
+                let m = run.left()
+                pair(mut out, q, m, unit_, dots, 0, when, rgba, 2, true)
+                pair(mut out, q, m, unit_, dots, 2, when, rgba, 2, true)
+                pair(mut out, q, m, unit_, dots, 2, when, rgba, 1, false)
+            } else {
+                let turn = run.dot(ahead)
+                if turn < 0.35 {
+                    pair(mut out, q, run.left(), unit_, dots, 0, when, rgba, 2, true)
+                    pair(mut out, q, ahead.left(), unit_, dots, 0, when, rgba, 2, true)
+                } else {
+                    let m = run.add(ahead).norm()
+                    pair(mut out, q, m.left().mul(1.0 / max(m.dot(ahead), 0.6)), unit_, dots, 0, when, rgba, 2, true)
+                }
+            }
+            if j < last { let b = line[j + 1]; gone += sqrt((b.x - q.x) * (b.x - q.x) + (b.y - q.y) * (b.y - q.y)) }
+            run = ahead
+        }
+    }
+    while tick <= TICKS { marks.push((out.len() / CORNER).to_u32()); tick += 1 }
+    Ribbons { corners: out, marks }
+}
+
+pub fn Wash.bytes(q: Wash) -> Vec<u8> {
+    let out = Vec.with_capacity<u8>(q.fine.len() * 3)
+    for c in q.fine {
+        out.push((std.f32.exp(-c.x * 0.5) * 255.0 + 0.5).to_u8())
+        out.push((std.f32.exp(-c.y * 0.5) * 255.0 + 0.5).to_u8())
+        out.push((std.f32.exp(-c.z * 0.5) * 255.0 + 0.5).to_u8())
+    }
+    out
+}
+
+pub fn Drawn.near_bytes(d: Drawn) -> Vec<u8> {
+    let r = d.reach()
+    let k = 255.0 / (r.y - r.x)
+    let w = d.fr.w
+    let h = d.fr.h
+    let own: Vec<u8> = [((nearness(z, d.eye) - r.x) * k + 0.5).to_u8() for z in d.high]
+    let wide = own.clone()
+    for y in 0..h { for x in 2..w - 2 {
+        let i = y * w + x
+        wide[i] = umax(umax(umax(own[i - 2].to_u64(), own[i - 1].to_u64()), umax(own[i + 1].to_u64(), own[i + 2].to_u64())), own[i].to_u64()).to_u8()
+    } }
+    let out = wide.clone()
+    for y in 2..h - 2 { for x in 0..w {
+        let i = y * w + x
+        out[i] = umax(umax(umax(wide[i - 2 * w].to_u64(), wide[i - w].to_u64()), umax(wide[i + w].to_u64(), wide[i + 2 * w].to_u64())), wide[i].to_u64()).to_u8()
+    } }
+    out
+}

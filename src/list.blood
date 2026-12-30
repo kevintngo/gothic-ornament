@@ -1,0 +1,18 @@
+namespace ornament
+
+pub const KINDS: [str; 9] = ["cathedral", "doorway", "window", "city", "stairs", "vault", "folds", "rose", "labyrinth"]
+
+pub fn make(kind: str, seed: u32) -> Option<Plate> {
+    match kind {
+        "cathedral" => .Some(cathedral_plate(seed))
+        "doorway" => .Some(doorway_plate(seed))
+        "window" => .Some(window_plate(seed))
+        "city" => .Some(city_plate(seed))
+        "stairs" => .Some(stairs_plate(seed))
+        "vault" => .Some(vault_plate(seed))
+        "folds" => .Some(folds_plate(seed))
+        "rose" => .Some(rose_plate(seed))
+        "labyrinth" => .Some(labyrinth_plate(seed))
+        _ => .None
+    }
+}

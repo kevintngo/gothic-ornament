@@ -1,0 +1,24 @@
+namespace ornament
+
+@derive(Copy)
+pub struct Look {
+    pub pale: f32
+    pub wash: V3
+    pub glow: f32 = 0.0
+    pub pitch: f32 = 6.4
+    pub line: f32 = 1.0
+    pub most: f32 = 1.0
+}
+
+pub const CARD: u32 = 0
+pub const PANE: u32 = 1
+
+pub fn all_looks() -> Vec<Look> {
+    [
+        Look { pale: 0.98, wash: v3(0.96, 0.93, 0.86), line: 0.62, most: 0.74 },
+        Look { pale: 0.90, wash: v3(0.40, 0.50, 0.90), glow: 1.2 },
+    ]
+}
+
+@inline(always)
+pub fn color_of(lk: Look, paints: [V3], dye: u32) -> V3 { if dye > 0 { paints[dye.to_u64()] } else { lk.wash } }

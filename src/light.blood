@@ -1,0 +1,261 @@
+namespace ornament
+
+@derive(Copy)
+pub struct Daylight {
+    pub sun: V3 = V3 { x: -0.5216, y: 0.5617, z: 0.6420 }
+    pub sunlight: V3 = V3 { x: 2.5, y: 2.4, z: 2.25 }
+    pub skylight: V3 = V3 { x: 0.40, y: 0.46, z: 0.66 }
+    pub pale_side: V3 = V3 { x: 0.78, y: 0.45, z: 0.43 }
+    pub spill: f32 = 1.0
+    pub within: V3 = V3 {}
+    pub from: f32 = 100.0
+    pub to: f32 = 200.0
+}
+@inline(always)
+fn Daylight.sky(n: Daylight, d: V3) -> V3 {
+    let k = max(d.dot(n.pale_side), 0.0)
+    n.skylight.mul(0.30 + 0.35 * max(d.y, 0.0) + 1.5 * k * k)
+}
+
+@inline(always)
+pub fn brightness(c: V3) -> f32 { c.x * 0.34 + c.y * 0.5 + c.z * 0.16 }
+
+fn sun_on(r: Relief, sun: V3) -> Vec<f32> {
+    let out = Vec.filled<f32>(r.z.len(), 0.0)
+    let t = 1.0 + sun.x / sun.y
+    let rise = sun.z / sun.y
+    let low: f32 = -1.0e4
+    let roof = Vec.filled<f32>(r.w + 1, low)
+    for y in 0..r.h {
+        let row = y * r.w
+        let left = roof[0]
+        for x in 0..r.w {
+            let here = roof[x + 1]
+            let c = left + (here - left) * t - rise
+            let z = r.z[row + x]
+            out[row + x] = sat(0.5 + (z + 0.9 - c) * 0.5)
+            left = here
+            roof[x + 1] = max(c, z)
+        }
+    }
+    out
+}
+
+fn smaller(z: [f32], w: u64, h: u64) -> Vec<f32> {
+    let hw = w / 2
+    let hh = h / 2
+    let out = Vec.filled<f32>(hw * hh, 0.0)
+    for y in 0..hh {
+        let a = y * 2 * w
+        for x in 0..hw {
+            let i = a + x * 2
+            out[y * hw + x] = (z[i] + z[i + 1] + z[i + w] + z[i + w + 1]) * 0.25
+        }
+    }
+    out
+}
+
+@derive(Copy)
+struct Nook {
+    at: u32
+    shut: f32
+    near: f32
+    all: V3
+    x: V3
+    y: V3
+    z: V3
+}
+
+const WAYS: u64 = 8
+
+fn nooks(r: Relief, day: Daylight) -> Vec<Nook> needs { std.tasks.Tasks } {
+    let w = r.w
+    let h = r.h
+    let z1 = smaller(r.z, w, h)
+    let z2 = smaller(z1, w / 2, h / 2)
+    let z3 = smaller(z2, w / 4, h / 4)
+    let z4 = smaller(z3, w / 8, h / 8)
+    let z5 = smaller(z4, w / 16, h / 16)
+    let reach: [f32; 7] = [1.6, 3.2, 6.5, 13.0, 26.0, 52.0, 104.0]
+    let per: [f32; 7] = [0.625, 0.3125, 0.15385, 0.076923, 0.0384615, 0.0192308, 0.00961538]
+    let turn: [V2; 8] = [v2(0.0, 0.0); 8]
+    let low: [V3; 8] = [V3 {}; 8]
+    let tall: [V3; 8] = [V3 {}; 8]
+    let low_l: [V3; 8] = [V3 {}; 8]
+    let tall_l: [V3; 8] = [V3 {}; 8]
+    for i in 0..WAYS {
+        let a = (f(i) + 0.31) * TAU / f(WAYS)
+        turn[i] = v2(cos(a), -sin(a))
+        low[i] = v3(cos(a) * 0.96825, sin(a) * 0.96825, 0.25)
+        tall[i] = v3(cos(a) * 0.66144, sin(a) * 0.66144, 0.75)
+        low_l[i] = day.sky(low[i]).mul(0.125)
+        tall_l[i] = day.sky(tall[i]).mul(0.125)
+    }
+    let cw = w / 2
+    let ch = h / 2
+    let out = Vec.filled<Nook>(cw * ch, Nook { at: 0, shut: 0.0, near: 0.0, all: V3 {}, x: V3 {}, y: V3 {}, z: V3 {} })
+    std.tasks.par_for_chunks_mut(mut out, cw * 8, { b, mut run =>
+        for i in 0..run.len() {
+            let x = i % cw
+            let y = b * 8 + i / cw
+            let at = y * 2 * w + x * 2
+            let best = at
+            for q in [at + 1, at + w, at + w + 1] { if (r.z[q] > r.z[best]) == ((x + y) & 1 == 0) { best = q } }
+            let px = f(best % w) + 0.5
+            let py = f(best / w) + 0.5
+            let z = r.z[best]
+            let all = V3 {}
+            let gx = V3 {}
+            let gy = V3 {}
+            let gz = V3 {}
+            let shut: f32 = 0.0
+            let near: f32 = 0.0
+            for d in 0..WAYS {
+                let t = turn[d]
+                let rise: f32 = 0.0
+                for q in 0..4 {
+                    let sx = min(max(px + t.x * reach[q], 0.0), f(w) - 1.0).to_u64()
+                    let sy = min(max(py + t.y * reach[q], 0.0), f(h) - 1.0).to_u64()
+                    let v = if q < 2 { r.z[sy * w + sx] } else if q == 2 { z1[umin(sy >> 1, h / 2 - 1) * (w / 2) + umin(sx >> 1, w / 2 - 1)] } else { z2[umin(sy >> 2, h / 4 - 1) * (w / 4) + umin(sx >> 2, w / 4 - 1)] }
+                    rise = max(rise, (v - z) * per[q])
+                }
+                near += rise * rise / (1.0 + rise * rise)
+                rise = max(rise, (between(z3, w / 8, h / 8, (px + t.x * reach[4]) * 0.125, (py + t.y * reach[4]) * 0.125) - z) * per[4])
+                rise = max(rise, (between(z4, w / 16, h / 16, (px + t.x * reach[5]) * 0.0625, (py + t.y * reach[5]) * 0.0625) - z) * per[5])
+                rise = max(rise, (between(z5, w / 32, h / 32, (px + t.x * reach[6]) * 0.03125, (py + t.y * reach[6]) * 0.03125) - z) * per[6])
+                let s2 = rise * rise / (1.0 + rise * rise)
+                shut += s2
+                let s = sqrt(s2)
+                let la = low_l[d].mul(sat(1.0 - s * 2.0))
+                let lb = tall_l[d].mul(min(2.0 - s * 2.0, 1.0))
+                all = all.add(la).add(lb)
+                let da = low[d]
+                let db = tall[d]
+                gx = gx.go(la, da.x).go(lb, db.x)
+                gy = gy.go(la, da.y).go(lb, db.y)
+                gz = gz.go(la, da.z).go(lb, db.z)
+            }
+            run[i] = Nook { at: best.to_u32(), shut: shut / f(WAYS), near: near / f(WAYS), all, x: gx, y: gy, z: gz }
+        }
+    })
+    out
+}
+
+@inline(always)
+fn between(z: [f32], w: u64, h: u64, x: f32, y: f32) -> f32 {
+    let u = min(max(x - 0.5, 0.0), f(w) - 1.001)
+    let v = min(max(y - 0.5, 0.0), f(h) - 1.001)
+    let ix = u.to_u64()
+    let iy = v.to_u64()
+    let i = iy * w + ix
+    let a = u - f(ix)
+    let b = v - f(iy)
+    (z[i] * (1.0 - a) + z[i + 1] * a) * (1.0 - b) + (z[i + w] * (1.0 - a) + z[i + w + 1] * a) * b
+}
+
+@inline(always)
+fn Nook.on(q: Nook, n: V3) -> V3 {
+    let c = q.all.mul(0.25).go(q.x, n.x * 0.5).go(q.y, n.y * 0.5).go(q.z, n.z * 0.5)
+    let lo = q.all.mul(0.05)
+    v3(max(c.x, lo.x), max(c.y, lo.y), max(c.z, lo.z))
+}
+
+fn spread_out(move first: Vec<V3>, w: u64, h: u64) -> Vec<V3> {
+    let sizes: Vec<(u64, u64)> = [(w, h)]
+    let levels: Vec<Vec<V3>> = [first]
+    for q in 0..5 {
+        let lw = sizes[q].0
+        let hw = lw / 2
+        let hh = sizes[q].1 / 2
+        let out = Vec.filled<V3>(hw * hh, V3 {})
+        for y in 0..hh { for x in 0..hw {
+            let i = y * 2 * lw + x * 2
+            out[y * hw + x] = levels[q][i].add(levels[q][i + 1]).add(levels[q][i + lw]).add(levels[q][i + lw + 1]).mul(0.25)
+        } }
+        sizes.push((hw, hh))
+        levels.push(out)
+    }
+    let q: u64 = 4
+    loop {
+        let lw = sizes[q].0
+        let lh = sizes[q].1
+        let sw = sizes[q + 1].0
+        let sh = sizes[q + 1].1
+        let keep: f32 = if q == 0 { 0.10 } else { 0.36 }
+        let out = Vec.filled<V3>(lw * lh, V3 {})
+        for y in 0..lh {
+            let v = min(max(f(y) * 0.5 - 0.25, 0.0), f(sh) - 1.001)
+            let iy = v.to_u64()
+            let b = v - f(iy)
+            for x in 0..lw {
+                let u = min(max(f(x) * 0.5 - 0.25, 0.0), f(sw) - 1.001)
+                let ix = u.to_u64()
+                let a = u - f(ix)
+                let i = iy * sw + ix
+                let up = levels[q + 1][i].lerp(levels[q + 1][i + 1], a).lerp(levels[q + 1][i + sw].lerp(levels[q + 1][i + sw + 1], a), b)
+                out[y * lw + x] = up.lerp(levels[q][y * lw + x], keep)
+            }
+        }
+        levels[q] = out
+        if q == 0 { break }
+        q -= 1
+    }
+    levels[0].clone()
+}
+
+pub fn light_all(r: Relief, spots: [Spot], looks: [Look], paints: [V3], day: Daylight) -> Vec<V3> needs { std.tasks.Tasks } {
+    let w = r.w
+    let cw = w / 2
+    let ch = r.h / 2
+    let lit = sun_on(r, day.sun)
+    let nook = nooks(r, day)
+    let give = Vec.filled<V3>(nook.len(), V3 {})
+    let burn = Vec.filled<V3>(nook.len(), V3 {})
+    let burning = false
+    for i in 0..nook.len() {
+        let q = nook[i]
+        let s = spots[q.at.to_u64()]
+        if s.deep < 0.0 { continue }
+        let lk = looks[s.look.to_u64()]
+        let own = color_of(lk, paints, s.dye)
+        if lk.glow > 0.0 { burn[i] = own.mul(lk.glow); burning = true; continue }
+        give[i] = day.sunlight.mul(max(s.n.dot(day.sun), 0.0) * lit[q.at.to_u64()]).add(q.on(s.n)).per(own).mul(lk.pale)
+    }
+    let round = spread_out(move give, cw, ch)
+    let shine = if burning { spread_out(move burn, cw, ch) } else { burn }
+    let out = Vec.filled<V3>(r.z.len(), V3 {})
+    std.tasks.par_for_chunks_mut(mut out, w * 8, { b, mut run =>
+        for i in 0..run.len() {
+            let at = b * 8 * w + i
+            let s = spots[at]
+            if s.deep < 0.0 { continue }
+            let lk = looks[s.look.to_u64()]
+            if lk.glow > 0.0 {
+                run[i] = color_of(lk, paints, s.dye).mul(lk.glow)
+                continue
+            }
+            let x = i % w
+            let y = b * 8 + i / w
+            let cx = umin(x / 2, cw - 1)
+            let cy = umin(y / 2, ch - 1)
+            let home = cy * cw + cx
+            let z = r.z[at]
+            let off = abs(r.z[nook[home].at.to_u64()] - z)
+            if off > 1.2 {
+                let own = home
+                let xa = if x & 1 == 0 { if cx > 0 { own - 1 } else { own } } else if cx + 1 < cw { own + 1 } else { own }
+                let ya = if y & 1 == 0 { if cy > 0 { own - cw } else { own } } else if cy + 1 < ch { own + cw } else { own }
+                for q in [xa, ya, xa + ya - own] {
+                    let o = abs(r.z[nook[q].at.to_u64()] - z)
+                    if o < off { off = o; home = q }
+                }
+            }
+            let q = nook[home]
+            let back = round[cy * cw + cx].mul(q.shut * 0.85)
+            let warm = shine[cy * cw + cx].mul((0.10 + 0.75 * q.shut + 0.35 * (1.0 - s.n.z)) * day.spill)
+            let soft = back.add(warm).go(day.within, step(day.from, day.to, s.deep - 100.0))
+            run[i] = day.sunlight.mul(lit[at]).mul(max(s.n.dot(day.sun), 0.0)).add(q.on(s.n)).add(soft)
+        }
+    })
+    out
+}

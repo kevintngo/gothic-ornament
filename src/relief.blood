@@ -1,0 +1,73 @@
+namespace ornament
+
+pub struct Relief {
+    pub w: u64
+    pub h: u64
+    pub face: Vec<u32>
+    pub z: Vec<f32>
+}
+
+pub const NONE: u32 = 0xffffffff
+pub const NOWHERE: f32 = -1.0e6
+
+@derive(Copy)
+struct Peg { x: f32, y: f32, z: f32 }
+
+pub fn relief_of(kit: Kit, fr: Frame) -> Relief {
+    let tris = kit.tris
+    let n = fr.w * fr.h
+    let face = Vec.filled<u32>(n, NONE)
+    let z = Vec.filled<f32>(n, NOWHERE)
+    let wide = f(fr.w)
+    let high = f(fr.h)
+    for id in 0..tris.len() {
+        let t = tris[id]
+        let a = Peg { x: fr.cx + t.a.x * fr.ppm, y: fr.cy - t.a.y * fr.ppm, z: t.a.z * fr.ppm }
+        let b = Peg { x: fr.cx + t.b.x * fr.ppm, y: fr.cy - t.b.y * fr.ppm, z: t.b.z * fr.ppm }
+        let c = Peg { x: fr.cx + t.c.x * fr.ppm, y: fr.cy - t.c.y * fr.ppm, z: t.c.z * fr.ppm }
+        let det = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y)
+        if abs(det) < 0.00001 { continue }
+        if b.y < a.y { let q = a; a = b; b = q }
+        if c.y < b.y { let q = b; b = c; c = q }
+        if b.y < a.y { let q = a; a = b; b = q }
+        let y0 = max(std.f32.ceil(a.y - 0.501), 0.0)
+        let y1 = min(std.f32.floor(c.y - 0.499), high - 1.0)
+        if y0 > y1 { continue }
+        let det2 = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y)
+        let inv = 1.0 / det2
+        let zx = ((b.z - a.z) * (c.y - a.y) - (c.z - a.z) * (b.y - a.y)) * inv
+        let zy = ((c.z - a.z) * (b.x - a.x) - (b.z - a.z) * (c.x - a.x)) * inv
+        let lo = min(a.z, min(b.z, c.z))
+        let hi = max(a.z, max(b.z, c.z))
+        let long = (c.x - a.x) / (c.y - a.y)
+        let up = if b.y > a.y { (b.x - a.x) / (b.y - a.y) } else { 0.0 }
+        let dn = if c.y > b.y { (c.x - b.x) / (c.y - b.y) } else { 0.0 }
+        let y = y0
+        while y <= y1 {
+            let m = min(max(y + 0.5, a.y), c.y)
+            let p = a.x + (m - a.y) * long
+            let q = if m < b.y { a.x + (m - a.y) * up } else { b.x + (m - b.y) * dn }
+            let x0 = max(std.f32.ceil(min(p, q) - 0.501), 0.0)
+            let x1 = min(std.f32.floor(max(p, q) - 0.499), wide - 1.0)
+            if x0 <= x1 {
+                let at = y.to_u64() * fr.w + x0.to_u64()
+                let v = a.z + (x0 + 0.5 - a.x) * zx + (m - a.y) * zy
+                for i in at..at + (x1 - x0).to_u64() + 1 {
+                    let d = min(max(v, lo), hi)
+                    if d > z[i] { z[i] = d; face[i] = id.to_u32() }
+                    v += zx
+                }
+            }
+            y += 1.0
+        }
+    }
+    for i in 0..kit.plies.len() { kit.plies[i].lay(kit, PLIED + i.to_u32(), mut face, mut z, fr) }
+    Relief { w: fr.w, h: fr.h, face, z }
+}
+
+pub fn Relief.settle(mut r: Relief) {
+    let lo: f32 = 1.0e6
+    for q in r.z { if q > NOWHERE && q < lo { lo = q } }
+    if lo >= 1.0e6 { lo = 0.0 }
+    for i in 0..r.z.len() { if r.z[i] <= NOWHERE { r.z[i] = lo - 12.0 } }
+}

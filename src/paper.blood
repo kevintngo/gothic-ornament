@@ -1,0 +1,72 @@
+namespace ornament
+
+pub fn tooth(x: f32, y: f32) -> f32 {
+    noise2(x * 0.42, y * 0.42, 301) * 0.6 + noise2(x * 0.16, y * 0.19, 302) * 0.5
+}
+
+pub const PAPER: V3 = V3 { x: 0.868, y: 0.792, z: 0.655 }
+
+pub fn paper(x: f32, y: f32) -> V3 { paper_with(x, y, tooth(x, y), 1.0) }
+pub fn paper_with(x: f32, y: f32, g: f32, near: f32) -> V3 { PAPER.mul(paper_light(x, y, g, near)) }
+pub fn paper_light(x: f32, y: f32, g: f32, near: f32) -> f32 {
+    let age = cloud2(x * 0.0011, y * 0.0011, 311, 3)
+    let k = 1.0 + age * 0.012 + g * 0.022
+    let wx = x + noise2(x * 0.01, y * 0.01, 314) * 40.0
+    let wy = y + noise2(x * 0.01, y * 0.01, 315) * 40.0
+    let hair = noise2(wx * 0.012 + wy * 0.09, wy * 0.012 - wx * 0.004, 316)
+    let fine = 1.0 - step(0.0, 0.018, abs(hair))
+    k + fine * 0.03 * near * noise2(x * 0.02, y * 0.02, 317)
+}
+
+pub fn Wash.over(wash: Wash, mut px: Vec<V3>, w: u64, zoom: f32, corner: V2, origin: V2) needs { std.tasks.Tasks } {
+    let wide = f(wash.w * 2)
+    let high = f(wash.h * 2)
+    std.tasks.par_for_chunks_mut(mut px, w * 4, { b, mut run =>
+        for i in 0..run.len() {
+            let x = (f(i % w) + 0.5) / zoom
+            let y = (f(b * 4 + i / w) + 0.5) / zoom
+            let rx = x - corner.x
+            let ry = y - corner.y
+            if rx < 0.0 || ry < 0.0 || rx >= wide || ry >= high { continue }
+            let d = wash.at(rx, ry)
+            if d.x + d.y + d.z <= 0.0 { continue }
+            let k = 1.0 - tooth(x + origin.x, y + origin.y) * 0.32
+            let c = run[i]
+            run[i] = v3(c.x * std.f32.exp(-d.x * k), c.y * std.f32.exp(-d.y * k), c.z * std.f32.exp(-d.z * k))
+        }
+    })
+}
+
+fn blank(w: u64, h: u64, zoom: f32) -> Vec<V3> needs { std.tasks.Tasks } {
+    let px = Vec.filled<V3>(w * h, V3 {})
+    std.tasks.par_for_chunks_mut(mut px, w * 4, { b, mut run =>
+        for i in 0..run.len() { run[i] = paper((f(i % w) + 0.5) / zoom, (f(b * 4 + i / w) + 0.5) / zoom) }
+    })
+    px
+}
+
+pub fn print_of(d: Drawn, zoom: f32) -> (Vec<V3>, u64) needs { std.tasks.Tasks } { print_with(d, d, zoom, zoom) }
+
+pub fn print_with(d: Drawn, pen: Drawn, zoom: f32, pen_zoom: f32) -> (Vec<V3>, u64) needs { std.tasks.Tasks } {
+    let w = (f(d.fr.w) * zoom).to_u64()
+    let px = blank(w, (f(d.fr.h) * zoom).to_u64(), zoom)
+    d.wash.over(mut px, w, zoom, v2(0.0, 0.0), v2(0.0, 0.0))
+    ink_over(mut px, w, pen_zoom, v2(0.0, 0.0), pen.lines, pen.inks)
+    (px, w)
+}
+
+pub fn print_at(all: [Drawn], corners: [V2], w: u64, h: u64, zoom: f32) -> Vec<V3> needs { std.tasks.Tasks } {
+    let px = blank(w, h, zoom)
+    for i in 0..all.len() {
+        all[i].wash.over(mut px, w, zoom, corners[i], v2(0.0, 0.0))
+        ink_over(mut px, w, zoom, corners[i], all[i].lines, all[i].inks)
+    }
+    px
+}
+
+pub fn print_all(all: [Drawn], columns: u64) -> (Vec<V3>, u64) needs { std.tasks.Tasks } {
+    let side = all[0].fr.w
+    let w = side * columns
+    let corners = [v2(f(i % columns * side), f(i / columns * side)) for i in 0..all.len()]
+    (print_at(all, corners, w, (all.len() + columns - 1) / columns * side, 1.0), w)
+}

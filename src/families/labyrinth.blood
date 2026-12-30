@@ -1,0 +1,278 @@
+namespace ornament
+
+struct Maze {
+    rings: u64
+    parts: u64
+    inward: Vec<bool>
+    onward: Vec<bool>
+    way: Vec<f32>
+    doors: Vec<u64>
+}
+
+fn maze_for(mut d: Dice, rows: u64, cols: u64, times: u64, twin: bool) -> Maze {
+    let n = rows * cols
+    let wide = if twin { cols / 2 } else { cols }
+    let deep = Vec.filled<bool>(n, false)
+    let side = Vec.filled<bool>(n, false)
+    let seen = Vec.filled<bool>(n, false)
+    let root = d.pick(wide)
+    deep[(rows - 1) * cols + root] = true
+    let trail: Vec<u64> = [(rows - 1) * cols + root]
+    seen[trail[0]] = true
+    while trail.len() > 0 {
+        let at = trail[trail.len() - 1]
+        let i = at / cols
+        let s = at % cols
+        let ways: Vec<(u64, u64)> = []
+        for w in 0..2 {
+            if !twin || s + 1 < wide { ways.push((0, i * cols + (s + 1) % cols)) }
+            if !twin || s > 0 { ways.push((1, i * cols + (s + cols - 1) % cols)) }
+        }
+        if i > 0 { ways.push((2, at - cols)) }
+        if i + 1 < rows { ways.push((3, at + cols)) }
+        let free: Vec<(u64, u64)> = []
+        for w in ways { if !seen[w.1] { free.push(w) } }
+        if free.len() == 0 { let _ = trail.pop() ?? 0; continue }
+        let w = free[d.pick(free.len())]
+        match w.0 { 0 => side[at] = true, 1 => side[w.1] = true, 2 => deep[w.1] = true, _ => deep[at] = true }
+        seen[w.1] = true
+        trail.push(w.1)
+        if d.roll() < 0.22 && trail.len() > 2 { let j = d.pick(trail.len()); let t = trail[j]; trail.push(t) }
+    }
+    if twin { for i in 0..rows { for s in 0..wide {
+        deep[(i + 1) * cols - 1 - s] = deep[i * cols + s]
+        if s + 1 < wide { side[(i + 1) * cols - 2 - s] = side[i * cols + s] }
+    } } }
+    let rings = rows * 2
+    let parts = cols * times * 2
+    let inward = Vec.filled<bool>(rings * parts, false)
+    let onward = Vec.filled<bool>(rings * parts, false)
+    for i in 0..rows { for s in 0..cols * times {
+        let at = i * cols + s % cols
+        let before = i * cols + (s + cols - 1) % cols
+        let a = 2 * i * parts + 2 * s
+        let b = a + parts
+        onward[a] = !(i > 0 && deep[at - cols])
+        onward[b] = !deep[at]
+        inward[a] = !side[before]
+        inward[a + 1] = !side[at]
+        if side[at] { onward[a + 1] = true; onward[b + 1] = true }
+        if deep[at] { inward[b] = true; inward[b + 1] = true }
+    } }
+    let m = Maze { rings, parts, inward, onward, way: Vec.filled<f32>(rings * parts, 0.0), doors: [] }
+    m.walk(times, twin)
+    m
+}
+fn Maze.next(m: Maze, at: u64) -> Vec<u64> {
+    let i = at / m.parts
+    let s = at % m.parts
+    let out: Vec<u64> = []
+    if m.onward[at] { out.push(i * m.parts + (s + 1) % m.parts) }
+    let b = i * m.parts + (s + m.parts - 1) % m.parts
+    if m.onward[b] { out.push(b) }
+    if i + 1 < m.rings && m.inward[at] { out.push(at + m.parts) }
+    if i > 0 && m.inward[at - m.parts] { out.push(at - m.parts) }
+    out
+}
+fn Maze.across(m: Maze) -> u64 {
+    let n: u64 = 0
+    for on in m.onward { if !on { n += 1 } }
+    n
+}
+fn Maze.steps(m: Maze, from: [u64]) -> Vec<f32> {
+    let far = Vec.filled<f32>(m.rings * m.parts, -1.0)
+    let line: Vec<u64> = [c for c in from]
+    for c in from { far[c] = 0.0 }
+    let i: u64 = 0
+    while i < line.len() {
+        let at = line[i]
+        for q in m.next(at) { if far[q] < 0.0 { far[q] = far[at] + 1.0; line.push(q) } }
+        i += 1
+    }
+    far
+}
+fn Maze.walk(mut m: Maze, times: u64, twin: bool) {
+    let inner: Vec<u64> = []
+    let last = (m.rings - 1) * m.parts
+    for s in 0..m.parts { if m.inward[last + s] { inner.push(last + s) } }
+    let home = m.steps(inner)
+    let best: u64 = 0
+    let each = m.parts / times
+    for s in 0..if twin { each / 2 } else { each } { if home[s] > home[best] { best = s } }
+    for i in 0..times { m.doors.push(best + i * each); if twin { m.doors.push((i + 1) * each - 1 - best) } }
+    let away = m.steps(m.doors)
+    for i in 0..m.way.len() { m.way[i] = max(away[i], 0.0) / max(away[i] + home[i] + 1.0, 1.0) }
+}
+
+fn Well.stone(w: Well, r0: f32, r1: f32, a: f32, b: f32, way: f32, bulge: f32) -> Vec<V2> {
+    let out = w.arc(r1, a, b, 3)
+    let turn = b > a
+    if bulge > 0.0 && way != 0.0 {
+        let ahead = way > 0.0
+        let end = if ahead { b } else { a }
+        let mid = (r0 + r1) * 0.5
+        let reach = bulge / (mid * w.at(end)) * if ahead == turn { 1.0 } else { -1.0 }
+        let bow: Vec<V2> = []
+        for i in 1..8 {
+            let u = f(i) / 8.0
+            let e = end + reach * sin(PI * u)
+            bow.push(polar(mix(r1, r0, u) * w.at(end), e))
+        }
+        if ahead { for p in bow { out.push(p) }; for p in w.arc(r0, b, a, 3) { out.push(p) } } else { for p in w.arc(r0, b, a, 3) { out.push(p) }; for i in 0..bow.len() { out.push(bow[bow.len() - 1 - i]) } }
+    } else { for p in w.arc(r0, b, a, 3) { out.push(p) } }
+    out
+}
+
+fn mark2(c: V2, r: f32, kind: u64, spin: f32) -> Vec<Vec<V2>> {
+    match kind {
+        0 => [foil2(c, r, 4, spin, 0.0, 6)]
+        1 => [[c.add(polar(r, spin)), c.add(polar(r * 0.62, spin + PI * 0.5)), c.add(polar(r, spin + PI)), c.add(polar(r * 0.62, spin - PI * 0.5))]]
+        2 => [ring2(c.x, c.y, r, 18), ring2(c.x, c.y, r * 0.66, 16), foil2(c, r * 0.5, 4, spin, 0.0, 4)]
+        3 => [foil2(c, r, 6, spin, 0.0, 5), ring2(c.x, c.y, r * 0.34, 10)]
+        _ => {
+            let out: Vec<Vec<V2>> = []
+            for i in 0..4 {
+                let a = spin + PI * (0.25 + 0.5 * f(i))
+                let p: Vec<V2> = []
+                for side in [1.0f32, -1.0] { for j in 0..6 {
+                    let t = if side > 0.0 { f(j) / 6.0 } else { 1.0 - f(j) / 6.0 }
+                    p.push(c.add(polar(r * mix(0.12, 1.12, t), a + side * 0.62 * sin(PI * t) / (0.6 + t))))
+                } }
+                out.push(p)
+            }
+            out
+        }
+    }
+}
+
+pub fn labyrinth_plate(seed: u32) -> Plate {
+    let k = Kit.new(seed)
+    let d = dice(seed ^ 0x2be1)
+    k.eye = v3(0.0, 0.0, 20.0)
+    let scheme = palettes()[d.pick(palettes().len())]
+    let hues = scheme.hues(mut d)
+    let h0 = hues[0]
+    let h1 = hues[1]
+    let h2 = hues[2]
+    let faces = livery(d.pick(6), h0, h1)
+    let plans: [(u64, u64, u64, bool); 14] = [
+        (0, 2, 3, false), (0, 3, 2, false), (0, 5, 2, false), (0, 3, 3, false), (0, 1, 9, false), (6, 3, 2, false), (6, 2, 3, false),
+        (0, 1, 8, true), (0, 3, 4, true), (6, 1, 6, true), (8, 1, 8, true), (8, 2, 4, true), (4, 1, 8, true), (4, 2, 4, true),
+    ]
+    let plan = plans[d.pick(14)]
+    let sides = plan.0
+    let w = Well { n: sides, spin: if sides == 4 { PI * 0.25 } else if sides == 8 { PI / 8.0 } else { 0.0 } }
+    let rows: u64 = [3u64, 4, 4, 5][d.pick(4)]
+    let m = maze_for(mut d, rows, plan.2, plan.1, plan.3)
+    for _ in 0..14 {
+        let q = maze_for(mut d, rows, plan.2, plan.1, plan.3)
+        if q.across() < m.across() { m = q }
+    }
+    let r1: f32 = if sides == 4 { 9.9 } else if sides == 6 { 9.8 } else if sides == 8 { 10.4 } else { 10.7 }
+    let r0 = r1 * d.span(0.20, 0.27)
+    let wide = (r1 - r0) / f(m.rings)
+    let da = TAU / f(m.parts)
+    let a0 = PI * 0.5
+    let bar = min(wide * 0.13, 0.13)
+    let deep = d.span(5.0, 7.5)
+    let drop = deep / f(m.rings)
+    let curb = min(wide * 0.62, 0.6)
+    let top: f32 = 0.7
+    let bulge = if d.roll() < 0.7 { wide * 0.30 } else { 0.0 }
+    let cap = if d.roll() < 0.6 { BONE } else { METAL }
+    let trim = if cap == BONE { METAL } else { h1 + 3 }
+    let bows: u64 = umax(96 / m.parts, 2)
+    let mark = d.pick(6)
+    for j in 0..m.rings {
+        let out = r1 - wide * f(j)
+        let z = top - drop * f(j)
+        let count = umax((da * (out - wide * 0.5) / (wide * 0.98) + 0.5).to_u64(), 1)
+        for s in 0..m.parts {
+            let at = j * m.parts + s
+            let before = j * m.parts + (s + m.parts - 1) % m.parts
+            let after = j * m.parts + (s + 1) % m.parts
+            let t0 = if m.onward[before] { (m.way[at] + m.way[before]) * 0.5 } else { m.way[at] }
+            let t1 = if m.onward[at] { (m.way[at] + m.way[after]) * 0.5 } else { m.way[at] }
+            let a = a0 + da * f(s)
+            for i in 0..count {
+                let t = mix(t0, t1, (f(i) + 0.5) / f(count))
+                let q = k.since()
+                k.cutout([w.stone(out - wide, out, a + da * f(i) / f(count), a + da * f(i + 1) / f(count), t1 - t0, bulge)])
+                k.ply(q, z - 0.5 * t, along_run(RUN1, 0.04 + 0.92 * t + if i % 2 == 0 { 0.0 } else { 0.05 }), 0.0)
+                let stepped = m.inward[at] || j > 0 && m.inward[at - m.parts]
+                let mid = a + da * (f(i) + 0.5) / f(count)
+                let foot = (out - wide) * (1.0 + curb / (k.eye.z - z)) + bar
+                let r = min((out - bar - foot) * 0.31, da * (out - wide * 0.5) / f(count) * 0.30)
+                let far = (foot + out - bar) * 0.5
+                if mark < 5 && !stepped && r > 0.10 {
+                    let e = k.since()
+                    k.cutout(mark2(polar(far * w.at(mid), mid), r, mark, mid))
+                    k.ply(e, z - 0.5 * t + 0.03, if t < 0.5 { h2 + 3 } else { h0 + 1 }, 0.0)
+                }
+            }
+            if m.inward[at] {
+                let lower = if j + 1 < m.rings { (m.way[at] + m.way[at + m.parts]) * 0.5 } else { 1.0 }
+                for i in 0..4 {
+                    let q = k.since()
+                    k.cutout([w.slice(out - wide * (1.10 + 0.13 * f(i)), out - wide * 0.86, a, a + da, 6)])
+                    k.ply(q, z - 0.02 - drop * (f(i) + 0.5) / 4.6, along_run(RUN1, 0.04 + 0.92 * lower + if i % 2 == 0 { 0.09 } else { 0.0 }), 0.0)
+                }
+            }
+        }
+        let q = k.since()
+        let high = k.eye.z - z - curb
+        let join = if j == 0 { r1 + bar } else { out * high / (high - drop) + bar }
+        for s in 0..m.parts { if !m.onward[j * m.parts + s] { let a = a0 + da * f(s + 1); k.strip([polar(join * w.at(a), a), polar((out - wide) * w.at(a), a)], false, bar) } }
+        k.ply(q, z + curb, cap, bar * 0.25)
+        k.ply(q, z + curb - 0.13, trim, bar * 0.1)
+        if j > 0 {
+            let q = k.since()
+            for s in 0..m.parts { if !m.onward[j * m.parts + s] && !m.onward[(j - 1) * m.parts + s] { let a = a0 + da * f(s + 1); k.strip([polar((out + bar) * w.at(a), a), polar(out * w.at(a), a)], false, bar) } }
+            for i in 1..6 { k.ply(q, z + curb + drop * f(i) / 6.0, cap, bar * 0.2) }
+        }
+        for i in 2..5 { k.ply(q, z + curb - 0.15 * f(i), along_run(RUN2, f(j) / f(m.rings)), 0.0) }
+    }
+    for j in 1..m.rings + 1 {
+        let r = r1 - wide * f(j)
+        let z = top - drop * f(j - 1) + curb
+        let t = f(j) / f(m.rings)
+        let q = k.since()
+        for s in 0..m.parts { if !m.inward[(j - 1) * m.parts + s] { k.strip(w.arc(r, a0 + da * f(s), a0 + da * f(s + 1), bows), false, bar) } }
+        let count = ((curb + drop) / 0.15).to_u64() + 1
+        for i in 0..count { k.ply(q, z - 0.14 * f(i), if i == 0 { cap } else if i == 1 { trim } else if i == 5 { METAL } else { along_run(RUN2, t + 0.02 * f(i)) }, if i == 0 { bar * 0.25 } else { 0.0 }) }
+    }
+    let hole = bays_round(w.ring(r1 + 0.62), if sides == 0 { 60 } else { sides * (56 / sides) }, 0.24, 2.0, 7)
+    k.round_panel(hole, sides == 0, 11.9, 1.9, if sides == 4 { 1 } else if sides == 6 { [0u64, 1, 3][d.pick(3)] } else { [0u64, 1, 2, 2, 3, 3][d.pick(6)] }, faces, seed, h1, h2)
+    for i in 0..9 {
+        let q = k.since()
+        k.cutout([[v2(-11.6, -11.6), v2(11.6, -11.6), v2(11.6, 11.6), v2(-11.6, 11.6)], w.ring(r1 + bar)])
+        k.ply(q, 1.35 - 0.15 * f(i), if i == 1 { METAL } else { along_run(RUN2, 0.02 * f(i)) }, 0.0)
+    }
+    for c in m.doors { for i in 0..5 {
+        let q = k.since()
+        let a = a0 + da * (f(c) + 0.5)
+        let half = min(da * 0.42, 0.9 / r1)
+        k.cutout([w.slice(r1 - wide * 0.16 * f(i), r1 + 0.5, a - half, a + half, 4)])
+        k.ply(q, 1.40 - 0.15 * f(i), along_run(RUN1, if i % 2 == 0 { 0.13 } else { 0.03 }), 0.0)
+    } }
+    let z = top - deep - 0.3
+    let c = k.since()
+    let g = grille(V2 {}, r0 * 1.02, if sides == 6 { 6 } else { 8 }, a0, [0u64, 1, 2, 5][d.pick(4)], 0.30, 0.09)
+    for s in g.first { k.strip(s.p, s.ring, s.w) }
+    for s in g.second { k.strip(s.p, s.ring, s.w) }
+    k.stack(c, z, 0.12, 0.03, [cap, trim, h0])
+    let l = k.since()
+    k.cutout([ring2(0.0, 0.0, 30.0, 60)])
+    k.ply(l, z - 0.9, h2 + 4, 0.0)
+    k.run_into(1, h2 + 2, V2 {}, r0 * 0.3, r0 * 1.1)
+    k.plies[k.plies.len() - 1] = Ply { look: PANE, ..k.plies[k.plies.len() - 1] }
+    let s = k.since()
+    let e: f32 = 11.6
+    k.cutout([[v2(-40.0, -40.0), v2(40.0, -40.0), v2(40.0, 40.0), v2(-40.0, 40.0)], [v2(-e, -e), v2(e, -e), v2(e, e), v2(-e, e)]])
+    k.ply(s, 0.02, WHITE, 0.0)
+    let p = Plate.new(k)
+    p.day = Daylight { sun: v3(-0.40, 0.44, 0.80).norm(), within: v3(1.0, 0.95, 0.85), from: 5.0, to: 14.0, ..Daylight {} }
+    p.dress(scheme)
+    p.depths(way_for(mut d), h0, h1, h2, 1)
+    p
+}

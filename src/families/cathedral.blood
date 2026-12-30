@@ -1,0 +1,125 @@
+namespace ornament
+
+fn both_ways(x0: f32, gap: f32, n: u64) -> Vec<f32> {
+    let out: Vec<f32> = []
+    for i in 0..n { let x = x0 + gap * f(i); out.push(x); out.push(-x) }
+    out
+}
+
+pub fn cathedral_plate(seed: u32) -> Plate {
+    let k = Kit.new(seed)
+    let d = dice(seed ^ 0x2c97)
+    k.eye = v3(0.0, -4.0, 24.0)
+    let scheme = palettes()[d.pick(palettes().len())]
+    let hues = scheme.hues(mut d)
+    let h0 = hues[0]
+    let h1 = hues[1]
+    let h2 = hues[2]
+    let m = k.front(mut d, seed, 0.4, h0, h1, h2)
+    let floor_: f32 = -12.5
+    let count: u64 = 13
+    let gap: f32 = 2.7
+    let u = m.out / 10.0
+    let at = k.put(Xf { x: v3(u, 0.0, 0.0), y: v3(0.0, u, 0.0), o: v3(0.0, m.foot - 0.35 - floor_ * u, 0.0) })
+    let cut = d.pick(3)
+    let screen: u64 = if d.roll() < 0.45 { 5 + d.pick(3) } else { 99 }
+
+    let wide = d.span(5.6, 6.8)
+    let pier: f32 = 1.15
+    let small = d.span(2.0, 2.7)
+    let gait = small * 2.0 + pier
+    let first = wide + pier + small
+    let rise0: f32 = 1.55
+    let big_cusps: u64 = [5u64, 7, 7, 9][d.pick(4)]
+    let y1: f32 = -0.6
+    for i in 1..count + 1 {
+        let t = f(i) / f(count)
+        let z = -gap * f(i)
+        let q = k.since()
+        let holes: Vec<Vec<V2>> = [[v2(-60.0, -13.4), v2(60.0, -13.4), v2(60.0, 40.0), v2(-60.0, 40.0)]]
+        let cusps: u64 = if i % 3 == 1 { big_cusps } else if i % 3 == 2 { 0 } else { 15 }
+        holes.push(doorway(wide, wide * rise0, floor_, y1, cusps, if cusps == 15 { 0.42 } else { 1.15 * 7.0 / f(big_cusps) }))
+        let over: f32 = 1.05
+        let line = [v2(p.x, p.y + y1) for p in arch(wide + over, (wide * rise0 + over) / (wide + over), 24)]
+        for p in even2(line, if i % 3 == 2 { 25 } else { 31 }) { holes.push(if cut == 0 { foil2(p, if i % 3 == 2 { 0.44 } else { 0.30 }, 4, 0.0, 0.0, 5) } else if cut == 1 { ring2(p.x, p.y, if i % 3 == 2 { 0.38 } else { 0.24 }, 14) } else { foil2(p, if i % 3 == 2 { 0.48 } else { 0.32 }, 3, PI * 0.5, 0.0, 6) }) }
+        for x in both_ways(first, gait, 7) {
+            holes.push([v2(p.x + x, p.y) for p in doorway(small, small * 1.8, floor_, -6.4, if i % 2 == 0 { 7 } else { 0 }, 0.26)])
+            for m in [-0.5f32, 0.5] { holes.push(opening(x + m * small * 1.05, -1.7, small * 0.36, 0.7, 1.8, 7)) }
+            for m in [-0.5f32, 0.5] { holes.push(opening(x + m * small * 1.05, 1.0, small * 0.40, 4.4, 2.0, 7)) }
+            holes.push(foil2(v2(x, 7.7), small * 0.46, 4, PI * 0.5, 0.0, 9))
+        }
+        k.board(holes)
+        if i == screen {
+            let top: f32 = -6.6
+            let rail: Vec<Vec<V2>> = [[v2(-wide - 0.4, -13.4), v2(wide + 0.4, -13.4), v2(wide + 0.4, top), v2(-wide - 0.4, top)], [v2(p.x, p.y) for p in doorway(1.25, 2.4, -13.2, -9.2, 5, 0.26)]]
+            for x in [-0.84f32, -0.58, -0.33, 0.33, 0.58, 0.84] { rail.push(opening(x * wide, -11.6, wide * 0.095, 2.9, 2.0, 8)) }
+            k.board(rail)
+            for x in [-0.84f32, -0.58, -0.33, 0.33, 0.58, 0.84] { k.board([[v2(x * wide - wide * 0.13, top - 0.1), v2(x * wide + wide * 0.13, top - 0.1), v2(x * wide, top + 1.5)]]); k.board([finial2(v2(x * wide, top + 1.35), v2(0.0, 1.0), 0.32)]) }
+            k.board([[v2(-1.75, top - 0.1), v2(1.75, top - 0.1), v2(0.0, top + 3.2)], foil2(v2(0.0, top + 0.95), 0.62, 4, PI * 0.25, 0.0, 7)])
+            k.board([finial2(v2(0.0, top + 3.0), v2(0.0, 1.0), 0.55)])
+        }
+        k.stack(q, z, 0.18, 0.05, [along_run(RUN1, t), METAL, along_run(RUN2, t)])
+    }
+    let zz = -gap * f(count + 1)
+    let q = k.since()
+    let holes: Vec<Vec<V2>> = [[v2(-60.0, -13.4), v2(60.0, -13.4), v2(60.0, 40.0), v2(-60.0, 40.0)]]
+    let end = d.pick(3)
+    if end == 0 {
+        holes.push(ring2(0.0, 2.6, 4.9, 80))
+        for x in [-4.6f32, -2.3, 0.0, 2.3, 4.6] { holes.push(opening(x, -10.4, 0.92, 5.4 - abs(x) * 0.18, 2.0, 9)) }
+    } else if end == 1 {
+        for x in [-4.9f32, -2.45, 0.0, 2.45, 4.9] { holes.push(opening(x, -10.4, 1.0, 13.4 - abs(x) * 1.0, 2.0, 9)) }
+    } else {
+        holes.push(doorway(5.6, 8.4, -10.6, -1.4, 0, 0.0))
+    }
+    k.board(holes)
+    k.stack(q, zz, 0.2, 0.05, [h0 + 1, METAL, h0])
+    let c = k.since()
+    if end == 0 {
+        let gg = grille(v2(0.0, 2.6), 4.95, 12, PI * 0.5, d.pick(3), 0.26, 0.13)
+        for s in gg.first { k.strip(s.p, s.ring, s.w) }
+        for s in gg.second { k.strip(s.p, s.ring, s.w) }
+    } else if end == 2 {
+        let win = window_bars(5.6, 8.4, -10.6, -1.4, 4, 0.15)
+        for b in win.0 { k.strip(b.p, b.ring, b.w) }
+    } else { for x in [-4.9f32, -2.45, 0.0, 2.45, 4.9] { for y in [-7.4f32, -4.2, -1.0] { if y < 3.0 - abs(x) { k.strip([v2(x - 1.0, y), v2(x + 1.0, y)], false, 0.1) } } } }
+    k.stack(c, zz - 0.3, 0.15, 0.03, [METAL, h0])
+    let l = k.since()
+    k.cutout([[v2(-60.0, -13.0), v2(60.0, -13.0), v2(60.0, 40.0), v2(-60.0, 40.0)]])
+    k.ply(l, zz - 1.2, h2 + 4, 0.0)
+    k.run_into(1, h2 + 2, v2(0.0, m.foot + 12.0 * u), 2.0, 13.0 * u)
+    k.plies[k.plies.len() - 1] = Ply { look: PANE, ..k.plies[k.plies.len() - 1] }
+
+    let tile: f32 = 2.2
+    let ground = d.pick(3)
+    let y = floor_ - 0.02
+    for j in 0..count + 1 { for i in 0..44 {
+        let z0 = -gap * f(j) + if j == 0 { -0.8 } else { 0.0 }
+        let most = 12.2 * (24.0 - z0) / 24.0
+        let x0 = min(max((f(i) - 22.0) * tile, -most), most)
+        let x1 = min(max((f(i) - 21.0) * tile, -most), most)
+        if x1 - x0 < 0.01 { continue }
+        let z1 = -gap * f(j + 1)
+        let t = f(j) / f(count)
+        let dark = along_run(RUN2, t)
+        let light = along_run(RUN1, min(t + 0.15, 1.0))
+        let mid = i == 21 || i == 22
+        if ground == 1 && !mid {
+            let c = v3((x0 + x1) * 0.5, y, (z0 + z1) * 0.5)
+            let p = [v3(x0, y, z0), v3(x1, y, z0), v3(x1, y, z1), v3(x0, y, z1)]
+            for q in 0..4 { let _ = k.fresh(); k.wear(CARD, if q % 2 == (i + j) % 2 { dark } else { light }); k.flat3(p[q], p[(q + 1) % 4], c) }
+            continue
+        }
+        let _ = k.fresh()
+        k.wear(CARD, if mid && ground > 0 { if j % 2 == 0 { h1 + 2 } else { h1 + 3 } } else if ground == 2 { if i % 2 == 0 { dark } else { light } } else if (i + j) % 2 == 0 { dark } else { light })
+        k.flat3(v3(x0, y, z0), v3(x1, y, z0), v3(x1, y, z1))
+        k.flat3(v3(x0, y, z0), v3(x1, y, z1), v3(x0, y, z1))
+    } }
+    k.at = at
+    k.paper(m)
+    let p = Plate.new(k)
+    p.day = Daylight { sun: v3(-0.40, 0.44, 0.80).norm(), within: v3(2.2, 2.0, 1.7), from: 8.0, to: 36.0, ..Daylight {} }
+    p.dress(scheme)
+    p.depths(way_for(mut d), h0, h1, h2, 1)
+    p
+}

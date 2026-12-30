@@ -1,0 +1,224 @@
+namespace ornament
+
+@derive(Copy)
+struct Light { x: f32, y0: f32, y1: f32, half: f32, big: f32 }
+fn Light.line(q: Light, less: f32, lobes: u64, deep: f32) -> Vec<V2> {
+    [v2(p.x + q.x, p.y) for p in doorway(q.half - less, q.big - less, q.y0 + less, q.y1, lobes, deep)]
+}
+
+struct Rule {
+    parts: Vec<u64>
+    sharp: f32
+    drop: f32
+    step_: f32
+    eyes: u64
+    rose: u64
+    petals: u64
+    leaves: u64
+    cusps: u64
+}
+const BARS: [f32; 6] = [0.30, 0.19, 0.125, 0.085, 0.06, 0.05]
+
+struct Lace { bars: Vec<Vec<Strip>>, plates: Vec<Vec<Vec<Vec<V2>>>>, lights: Vec<Light>, eyes: Vec<(V2, f32)> }
+fn Lace.new() -> Lace {
+    let t = Lace { bars: [], plates: [], lights: [], eyes: [] }
+    for _ in 0..6 { t.bars.push([]); t.plates.push([]) }
+    t
+}
+
+fn Lace.eye(mut t: Lace, c: V2, r: f32, level: u64, q: Rule) {
+    let w = BARS[level]
+    if r > 1.7 {
+        let n = if r > 3.4 { q.petals } else if r > 2.4 { umax(q.petals * 2 / 3, 6) } else { 6 }
+        let g = grille(c, r - w * 0.4, n, PI * 0.5, q.rose, 0.27, BARS[level + 1] * 1.05)
+        for s in g.first { t.bars[level + 1].push(Strip { p: s.p.clone(), ring: s.ring, w: s.w }) }
+        for s in g.second { t.bars[level + 2].push(Strip { p: s.p.clone(), ring: s.ring, w: s.w }) }
+        for e in g.eyes { if e.1 > 0.16 { t.plates[level + 2].push(foiled(e.0, e.1 + 0.03, q.leaves, e.2, 0.88)) } }
+        t.bars[level].push(Strip { p: ring2(c.x, c.y, r - w * 0.4, 90), ring: true, w })
+        t.eyes.push((c, r))
+    } else if r > 0.42 {
+        t.bars[level].push(Strip { p: ring2(c.x, c.y, r - w * 0.3, 44), ring: true, w: w * 0.8 })
+        t.plates[level + 1].push(foiled(c, r, if r > 1.0 { 6 } else { q.leaves }, PI * 0.5, 0.84))
+        t.eyes.push((c, r))
+    } else { t.plates[level + 1].push(foiled(c, r + w * 0.5, 3, PI * 0.5, 0.86)) }
+}
+
+fn Lace.divide(mut t: Lace, q: Light, at: [f32], level: u64, r: Rule) {
+    let w = BARS[level]
+    let over = if level > 0 { BARS[level - 1] } else { 0.1 }
+    if level >= r.parts.len() || q.half < 0.95 {
+        let l = umin(level, 4)
+        for x in at {
+            let z = Light { x, ..q }
+            let len = lengths(arch(q.half - over, q.big / q.half, 12))
+            t.plates[l].push([z.line(over * 0.5, 0, 0.0), z.line(over + 0.05, r.cusps, len[len.len() - 1] / f(r.cusps) * 0.34)])
+            let tall = q.y1 - q.y0
+            let rows = (tall / (q.half * 4.4)).to_u64()
+            for i in 1..rows + 1 {
+                let y = q.y0 + tall * f(i) / f(rows + 1)
+                t.bars[l].push(Strip { p: [v2(x - q.half, y), v2(x + q.half, y)], ring: false, w: BARS[l] })
+                let small = arch(q.half - over - 0.05, 1.5, 10)
+                let sl = lengths(small)
+                let foot = y - arch_rise(q.half - over - 0.05, 1.5) - 0.04
+                let head: Vec<V2> = [v2(x + p.x, foot + p.y) for p in bays(small, r.cusps, sl[sl.len() - 1] / f(r.cusps) * 0.32, 2.0, 6)]
+                head.push(v2(x - q.half, foot))
+                head.push(v2(x - q.half, y))
+                head.push(v2(x + q.half, y))
+                head.push(v2(x + q.half, foot))
+                t.plates[l].push([head])
+            }
+            t.lights.push(z)
+        }
+        return
+    }
+    let n = r.parts[level]
+    let h = q.half / f(n)
+    let y1 = q.y1 - r.drop * q.half
+    let groups = (n + 1) / 2
+    let solid: Vec<Strip> = []
+    let subs: Vec<(Light, Vec<f32>)> = []
+    for g in 0..groups {
+        let off = f(2 * g + if n % 2 == 0 { 1 } else { 0 }) * h
+        let xs: Vec<f32> = if off > 0.0 { [off, -off] } else { [0.0] }
+        let s = Light { x: 0.0, y0: q.y0, y1: y1 + r.step_ * h * (1.0 - f(g) / f(umax(groups - 1, 1))), half: h, big: h * r.sharp }
+        for x in xs { solid.push(Strip { p: Light { x, ..s }.line(0.0, 0, 0.0), ring: true, w }) }
+        subs.push((s, xs))
+    }
+    let g = gaps(solid, q.line(over, 0, 0.0), 64)
+    for i in 0..g.d.len() {
+        let p = v2(g.x + f(i % g.nx) * g.step_, g.y + f(i / g.nx) * g.step_)
+        for s in solid { if p.y < y1 - h || inside2(s.p, p) { g.d[i] = -1.0; break } }
+    }
+    let eyes = g.rounds(r.eyes, 0.15)
+    for x in at {
+        for s in solid { t.bars[level].push(Strip { p: [v2(p.x + x, p.y) for p in s.p], ring: true, w }) }
+        for e in eyes { t.eye(v2(e.0.x + x, e.0.y), e.1, level, r) }
+    }
+    for s in subs {
+        let places: Vec<f32> = []
+        for x in at { for z in s.1 { places.push(x + z) } }
+        t.divide(s.0, places, level + 1, r)
+    }
+}
+
+fn Kit.leads(mut k: Kit, q: Light, size: f32, w: f32) {
+    let line = q.line(0.0, 0, 0.0)
+    let top = q.y1 + arch_rise(q.half, q.big / q.half)
+    let n = ((top - q.y0) / size).to_u64() + 2
+    let slope: f32 = 1.35
+    for i in 0..n + ((2.0 * q.half * slope) / size).to_u64() { for m in [1.0f32, -1.0] {
+        let y = q.y0 - 2.0 * q.half * slope + size * f(i)
+        let run: Vec<V2> = []
+        for j in 0..25 {
+            let u = f(j) / 24.0 * 2.0 - 1.0
+            let p = v2(q.x + u * m * q.half, y + (u + 1.0) * q.half * slope)
+            if inside2(line, p) { run.push(p) }
+        }
+        if run.len() > 1 { k.strip([run[0], run[run.len() - 1]], false, w) }
+    } }
+}
+
+fn Kit.jambs(mut k: Kit, half: f32, big: f32, foot: f32, ys: f32, steps: u64, wide: f32, each: f32, z: f32, first: u64, end: f32) -> f32 {
+    for i in 0..steps {
+        let q = k.since()
+        let o = wide * f(steps - 1 - i) + 0.05
+        let kind = (first + i) % 3
+        let y0 = foot - o * 0.6
+        let len = lengths(doorway(half + o, big + o, y0, ys, 0, 0.0))
+        let l = len[len.len() - 1]
+        let rings: Vec<Vec<V2>> = [doorway(half + o + 1.6, big + o + 1.6, y0 - 1.0, ys, 0, 0.0)]
+        if kind == 1 { rings.push(doorway(half + o, big + o, y0, ys, 31, 0.17)) } else { rings.push(doorway(half + o, big + o, y0, ys, 0, 0.0)) }
+        if kind == 2 { for p in even2(doorway(half + o + wide * 0.46, big + o + wide * 0.46, y0, ys, 0, 0.0), (l / 0.62).to_u64()) { if p.y > y0 + 0.2 { rings.push(foil2(p, wide * 0.27, 4, 0.0, 0.0, 4)) } } }
+        k.board(rings)
+        let t = f(i) / f(steps) * end
+        k.stack(q, z - each * f(i), 0.15, 0.04, if kind == 2 { [METAL, along_run(RUN2, t + 0.1), along_run(RUN2, t)] } else { [along_run(RUN1, t), METAL, along_run(RUN2, t)] })
+    }
+    each * f(steps)
+}
+
+pub fn window_plate(seed: u32) -> Plate {
+    let k = Kit.new(seed)
+    let d = dice(seed ^ 0x4c1f)
+    k.eye = v3(0.0, -2.0, 25.0)
+    let scheme = palettes()[d.pick(palettes().len())]
+    let hues = scheme.hues(mut d)
+    let h0 = hues[0]
+    let h1 = hues[1]
+    let h2 = hues[2]
+    let m = k.front(mut d, seed, 0.5, h0, h1, h2)
+    let steps: u64 = 3 + d.pick(4)
+    let wide: f32 = 0.44
+    let half = m.out - wide * f(steps)
+    let big = m.big - wide * f(steps)
+    let foot = m.foot + wide * f(steps) * 0.6
+    let ys = m.ys
+    let rose: u64 = [0u64, 0, 1, 2, 5][d.pick(5)]
+    let leaves: u64 = 3 + d.pick(3)
+    let deep = k.jambs(half, big, foot, ys, steps, wide, d.span(0.75, 1.05), -0.9, d.pick(3), 0.22)
+
+    let kinds: [[u64; 3]; 9] = [[2, 2, 2], [2, 2, 2], [2, 2, 1], [3, 2, 1], [3, 2, 1], [2, 3, 1], [4, 2, 1], [5, 1, 1], [3, 1, 1]]
+    let kind = kinds[d.pick(9)]
+    let parts: Vec<u64> = []
+    for n in kind { if n > 1 { parts.push(n) } }
+    let rule = Rule {
+        parts, sharp: d.span(1.35, 2.0), drop: [0.0f32, 0.15, 0.3, 0.45][d.pick(4)], step_: [0.0f32, -0.7, 0.8][d.pick(3)], eyes: 7,
+        rose, petals: [8u64, 9, 10, 12][d.pick(4)], leaves, cusps: [3u64, 5, 5][d.pick(3)],
+    }
+    let t = Lace.new()
+    t.plates[0].push([doorway(half + 1.6, big + 1.6, foot - 1.2, ys, 0, 0.0), doorway(half - 0.14, big - 0.14, foot + 0.14, ys, 0, 0.0)])
+    t.divide(Light { x: 0.0, y0: foot, y1: ys, half, big }, [0.0], 0, rule)
+    let z0: f32 = -1.2 - deep
+    let gap: f32 = 0.26
+    let grow: f32 = 0.030
+    let lace = [BONE, BONE, METAL, h1 + 3, along_run(RUN1, 0.5)][if m.faces[0] == BONE && d.roll() < 0.4 { 2 } else { d.pick(5) }]
+    let q = k.since()
+    let i: u64 = 0
+    let total: f32 = 20.0
+    for o in 0..5 {
+        if t.bars[o].len() == 0 && t.plates[o].len() == 0 { continue }
+        let more = grow * f(i)
+        for s in t.bars[o] { k.strip(s.p, s.ring, s.w - more) }
+        for p in t.plates[o] { k.cutout(p); for ring in p { k.strip(ring, true, -more) } }
+        let sheets: u64 = if o == 0 { 5 } else { 4 }
+        for j in 0..sheets {
+            let u = 0.2 + 0.8 * f(i) / total
+            let dye = if j == 0 { lace } else if j == 1 { if lace == METAL { BONE } else { METAL } } else { along_run(RUN2, u) }
+            k.ply(q, z0 - gap * f(i), dye, grow * f(i))
+            i += 1
+        }
+    }
+    let zg = z0 - gap * f(i) - 0.9
+    let s0 = (k.eye.z - zg) / k.eye.z
+    let l = k.since()
+    let behind = [v2(p.x * s0 * 0.98, (p.y - k.eye.y) * s0 * 0.98 + k.eye.y) for p in m.line(0.0)]
+    k.cutout([behind])
+    k.ply(l, zg, C4, 0.0)
+    k.run_into(1, h2 + 2, v2(0.0, ys + 2.0), 1.5, 14.0)
+    k.plies[k.plies.len() - 1] = Ply { look: PANE, ..k.plies[k.plies.len() - 1] }
+    let eyes = k.since()
+    for e in t.eyes { k.cutout([ring2(e.0.x, e.0.y, e.1, 40)]) }
+    let medals = d.roll() < 0.5
+    if medals { for z in t.lights { let n = ((z.y1 - z.y0) / (z.half * 2.1) + 0.5).to_u64(); for j in 0..n { k.cutout([ring2(z.x, z.y0 + (f(j) + 0.55) * (z.y1 - z.y0) / f(n), z.half * 0.60, 30)]) } } }
+    k.ply(eyes, zg + 0.2, h1 + 4, 0.0)
+    k.run_into(1, h1 + 2, v2(0.0, ys + 2.0), 1.5, 14.0)
+    k.plies[k.plies.len() - 1] = Ply { look: PANE, ..k.plies[k.plies.len() - 1] }
+    let c = k.since()
+    for z in t.lights { k.leads(z, min(z.half * 0.95, 1.15), 0.022) }
+    k.ply(c, zg + 0.1, SOOT, 0.0)
+    if medals {
+        let o = k.since()
+        for z in t.lights { let n = ((z.y1 - z.y0) / (z.half * 2.1) + 0.5).to_u64(); for j in 0..n {
+            let e = v2(z.x, z.y0 + (f(j) + 0.55) * (z.y1 - z.y0) / f(n))
+            k.strip(ring2(e.x, e.y, z.half * 0.61, 30), true, 0.026)
+            k.strip(foil2(e, z.half * 0.42, 4, PI * 0.25, 0.0, 6), true, 0.020)
+        } }
+        k.ply(o, zg + 0.3, SOOT, 0.0)
+    }
+
+    k.paper(m)
+    let p = Plate.new(k)
+    p.day = Daylight { sun: v3(-0.40, 0.44, 0.80).norm(), within: v3(1.6, 1.5, 1.25), from: 3.0, to: 13.0, ..Daylight {} }
+    p.dress(scheme)
+    p.depths(way_for(mut d), h0, h1, h2, 1)
+    p
+}

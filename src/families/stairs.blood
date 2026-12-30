@@ -1,0 +1,218 @@
+namespace ornament
+
+@derive(Copy)
+struct Well { n: u64, spin: f32 }
+fn Well.at(w: Well, a: f32) -> f32 {
+    if w.n == 0 { return 1.0 }
+    let one = TAU / f(w.n)
+    let q = (a - w.spin) / one
+    let u = (q - std.f32.floor(q) - 0.5) * one
+    1.0 / cos(u)
+}
+fn Well.slice(w: Well, r0: f32, r1: f32, a: f32, b: f32, n: u64) -> Vec<V2> {
+    let out = w.arc(r1, a, b, n)
+    for p in w.arc(r0, b, a, n) { out.push(p) }
+    out
+}
+fn Well.arc(w: Well, r: f32, a: f32, b: f32, n: u64) -> Vec<V2> { [polar(r * w.at(mix(a, b, f(i) / f(n))), mix(a, b, f(i) / f(n))) for i in 0..n + 1] }
+fn Well.ring(w: Well, r: f32) -> Vec<V2> {
+    if w.n == 0 { return ring2(0.0, 0.0, r, 200) }
+    [polar(r / cos(PI / f(w.n)), w.spin + TAU * f(i) / f(w.n)) for i in 0..w.n]
+}
+
+fn Kit.tower_wall(mut k: Kit, w: Well, r: f32, each: u64, storey: f32, own: u32) {
+    let n: u64 = if w.n == 0 { each } else { w.n }
+    let row: u64 = if w.n == 0 { 1 } else { each }
+    let half = r * std.f32.tan(PI / f(n))
+    let pitch = 2.0 * half / f(row)
+    let wide = min(pitch * 0.36, 1.55)
+    let foot = storey * -3.0
+    for i in 0..n {
+        let m = w.spin + (f(i) + 0.5) * TAU / f(n)
+        let old = k.lean(Slant { o: polar(r, m).at(0.0), x: v3(sin(m), -cos(m), 0.0), y: v3(0.0, 0.0, 1.0) })
+        let a = k.since()
+        let rings: Vec<Vec<V2>> = [[v2(-half - 0.1, foot), v2(half + 0.1, foot), v2(half + 0.1, 1.2), v2(-half - 0.1, 1.2)]]
+        for j in 0..3 { for g in 0..row {
+            let x = (f(g) + 0.5) * pitch - half
+            let y0 = -storey * f(j + 1) + 0.55
+            let y1 = y0 + storey * 0.80
+            let q = wide * 0.5 - 0.07
+            for s in [-1.0f32, 1.0] { rings.push([p.add(v2(x + s * wide * 0.5, 0.0)) for p in doorway(q, q * 2.0, y0, y1 - wide * 1.25 - arch_rise(q, 2.0), 0, 0.0)]) }
+            rings.push(ring2(x, y1 - wide * 0.52, wide * 0.46, 24))
+        } }
+        k.board(rings)
+        k.stack(a, 0.0, 0.10, 0.035, [along_run(RUN2, 0.10), METAL, own])
+        let c = k.since()
+        for j in 0..3 { k.strip([v2(-half - 0.1, -storey * f(j) - 0.12), v2(half + 0.1, -storey * f(j) - 0.12)], false, 0.11) }
+        k.ply(c, 0.12, METAL, 0.0)
+        for j in 0..3 {
+            let l = k.since()
+            k.cutout([[v2(-half - 0.1, -storey * f(j + 1)), v2(half + 0.1, -storey * f(j + 1)), v2(half + 0.1, -storey * f(j)), v2(-half - 0.1, -storey * f(j))]])
+            k.ply(l, -0.42, along_run(RUN3, 0.35 + 0.1 * f(j)), 0.0)
+            k.plies[k.plies.len() - 1] = Ply { look: PANE, ..k.plies[k.plies.len() - 1] }
+        }
+        k.slant = old
+    }
+}
+fn Kit.winding(mut k: Kit, w: Well, r: f32, wide: f32, from: f32, to: f32, z: f32, fall: f32, dye: u32) {
+    k.wear(CARD, dye)
+    let _ = k.fresh()
+    let n = umax((abs(to - from) * 12.0).to_u64(), 4)
+    for i in 0..n {
+        let a = mix(from, to, f(i) / f(n))
+        let b = mix(from, to, f(i + 1) / f(n))
+        let za = z - fall * f(i) / f(n)
+        let zb = z - fall * f(i + 1) / f(n)
+        let p0 = polar(r * w.at(a) - wide, a).at(za)
+        let p1 = polar(r * w.at(a) + wide, a).at(za)
+        let q0 = polar(r * w.at(b) - wide, b).at(zb)
+        let q1 = polar(r * w.at(b) + wide, b).at(zb)
+        k.flat3(p0, p1, q1)
+        k.flat3(p0, q1, q0)
+    }
+}
+
+pub fn stairs_plate(seed: u32) -> Plate {
+    let k = Kit.new(seed)
+    let d = dice(seed ^ 0x3fd3)
+    k.eye = v3(0.0, 0.0, 17.0)
+    let scheme = palettes()[d.pick(palettes().len())]
+    let hues = scheme.hues(mut d)
+    let h0 = hues[0]
+    let h1 = hues[1]
+    let h2 = hues[2]
+    let faces = livery(d.pick(6), h0, h1)
+    let own = if faces[0] == BONE && d.roll() < 0.5 { h0 } else { h1 }
+    let other = if own == h0 { h1 } else { h0 }
+    let sides: u64 = [0u64, 0, 0, 4, 6, 8, 8][d.pick(7)]
+    let w = Well { n: sides, spin: if sides == 4 { PI * 0.25 } else if sides == 8 { PI / 8.0 } else { 0.0 } }
+    let strands: u64 = [1u64, 1, 1, 2, 2, 3][d.pick(6)]
+    let round: u64 = [20u64, 24, 24, 28, 32][d.pick(5)] / strands * strands
+    let turns = d.span(5.6, 6.6)
+    let fall = d.span(8.0, 9.5) / f(round) * if strands > 1 { 0.62 } else { 1.0 }
+    let way: f32 = if d.roll() < 0.5 { 1.0 } else { -1.0 }
+    let r1: f32 = if sides == 4 { 10.8 } else if sides == 6 { 10.5 } else if sides == 8 { 11.3 } else { 11.8 }
+    let r0 = r1 * d.span(0.50, 0.60)
+    let kind: u64 = [0u64, 0, 1, 1, 2, 3][d.pick(6)]
+    let paired = d.roll() < 0.45 && sides > 0 && (kind == 1 || kind == 2)
+    let rail = if d.roll() < 0.6 { BONE } else { METAL }
+    let da = TAU / f(round)
+    let count = (turns * f(round)).to_u64()
+    let from = d.roll() * TAU
+    for i in 0..count { for s in 0..strands {
+        let t = f(i) / f(count)
+        let z = -fall * f(i) * f(strands)
+        let a = from + way * (f(i) + f(s * round / strands)) * da
+        let u = w.at(a)
+        let lo = a - da * 0.5
+        let hi = a + da * 0.5
+        let face = along_run(if paired && i % 2 == 1 { RUN4 } else { RUN1 }, t)
+        let q = k.since()
+        let tread: Vec<Vec<V2>> = [w.slice(r0, r1 + 0.4, lo, hi, 6)]
+        if kind == 1 {
+            for m in [-1.0f32, 1.0] { tread.push(light_in(r0 * u + 0.75, mix(r0, r1, 0.62) * u, a + m * da * 0.235, da * 0.235, 0.10, 1.9)) }
+            tread.push(foil2(polar(mix(r0, r1, 0.80) * u, a), min(r1 * u * sin(da * 0.5) - 0.34, (r1 - r0) * u * 0.14), 4, a, 0.0, 7))
+        } else if kind == 2 {
+            let y = r0 * u + 0.62
+            for _ in 0..7 {
+                let e = (y * sin(da * 0.5) - 0.17) / (1.0 - sin(da * 0.5))
+                let left = (r1 * u - 0.5 - y) * 0.5
+                if e > left { if left > 0.24 { tread.push(foil2(polar(y + left, a), left, 4, a + PI * 0.25, 0.0, 6)) }; break }
+                tread.push(foil2(polar(y + e, a), e, 4, a + PI * 0.25, 0.0, 6))
+                y += 2.0 * e + 0.24
+            }
+        } else if kind == 3 {
+            for g in [(0.22f32, 0.10f32), (0.53, 0.19), (0.82, 0.08)] {
+                let y = mix(r0, r1, g.0) * u
+                let long = (r1 - r0) * u * g.1
+                let half = min(y * sin(da * 0.5) - 0.20, long * 0.72)
+                if half > 0.10 { tread.push([v2(y - long, 0.0).turn(a), v2(y, half).turn(a), v2(y + long, 0.0).turn(a), v2(y, -half).turn(a)]) }
+            }
+        }
+        k.board(tread)
+        k.stack(q, z, 0.11, 0.045, [face, METAL, along_run(RUN2, t)])
+        if kind > 0 {
+            let b = k.since()
+            k.cutout([w.slice(r0 + 0.1, r1 + 0.4, lo, hi, 6)])
+            k.ply(b, z - 0.40, if (i + s) % 2 == 0 { along_run(RUN3, t) } else { along_run(RUN5, t) }, 0.0)
+        }
+        let front = a + way * (da * 0.5 - 0.012)
+        let e0 = k.since()
+        k.strip([polar(r0 * w.at(front) + 0.12, front), polar((r1 + 0.3) * w.at(front), front)], false, 0.055)
+        k.ply(e0, z + 0.05, METAL, 0.0)
+        if kind == 0 {
+            let ra = mix(r0, r1, 0.24)
+            let rb = mix(r0, r1, 0.80)
+            let c = k.since()
+            let mid = mix(ra, rb, 0.5) * u
+            let e = min((rb - ra) * u * 0.30, mid * sin(da * 0.5) * 0.66)
+            let small = min(e * 0.42, 0.26)
+            k.cutout([w.slice(ra, rb, lo, hi, 6), foil2(polar(mid, a), e, 4, a + PI * 0.25, 0.0, 8), foil2(polar(ra * u + small + 0.22, a), small, 3, a, 0.0, 6), foil2(polar(rb * u - small - 0.24, a), small, 3, a + PI, 0.0, 6)])
+            k.ply(c, z + 0.18, along_run(RUN4, t), 0.0)
+            let h = k.since()
+            k.cutout([w.slice(ra - 0.13, rb + 0.13, lo, hi, 6)])
+            k.ply(h, z + 0.10, METAL, 0.0)
+        }
+        let top = 1.67 - fall * f(strands)
+        for j in 0..8 {
+            let part = [1.0f32, 0.70, 0.46, 0.30, 0.20, 0.20, 0.20, 0.34][j]
+            let g = k.since()
+            for m in [-0.25f32, 0.25] { k.strip(w.arc(r0 + 0.14, a + da * (m - 0.25 * part), a + da * (m + 0.25 * part), 2), false, 0.07) }
+            k.ply(g, z + top - (top - 0.12) * f(j) / 7.0, if j == 0 || j == 7 { METAL } else { BONE }, 0.0)
+        }
+    } }
+    let deep = fall * f(count) * f(strands)
+    for s in 0..strands {
+        let a0 = from + way * (f(s * round / strands) - 0.5) * da
+        let a1 = a0 + way * f(count) * da
+        for g in [(0.0f32, 0.20f32, rail), (0.12, 0.27, if rail == METAL { own + 1 } else { METAL }), (0.24, 0.22, own)] {
+            k.winding(w, r0 + 0.14, g.1, a0, a1, 1.95 - g.0, deep, g.2)
+        }
+    }
+    k.tower_wall(w, r1, if sides == 0 { [16u64, 20, 24][d.pick(3)] } else if sides == 4 { 5 } else if sides == 6 { 3 } else { 2 }, d.span(5.6, 6.6), own)
+    let z = 17.0
+    while z < deep {
+        let q = k.since()
+        k.cutout([ring2(0.0, 0.0, 26.0, 80), w.ring(r1)])
+        k.ply(q, -z, along_run(RUN2, z / deep), 0.0)
+        z += 1.1
+    }
+    let c = k.since()
+    let gg = grille(V2 {}, r0 * 1.12, if sides == 6 { 12 } else { 8 }, 0.0, [0u64, 1, 2, 5][d.pick(4)], 0.28, 0.16)
+    for s in gg.first { k.strip(s.p, s.ring, s.w) }
+    for s in gg.second { k.strip(s.p, s.ring, s.w) }
+    k.stack(c, -deep - 0.5, 0.2, 0.04, [BONE, METAL, own])
+    let l = k.since()
+    k.cutout([ring2(0.0, 0.0, 40.0, 80)])
+    k.ply(l, -deep - 2.0, h2 + 4, 0.0)
+    k.run_into(1, h2 + 3, V2 {}, 1.0, 7.0)
+    k.plies[k.plies.len() - 1] = Ply { look: PANE, ..k.plies[k.plies.len() - 1] }
+
+    let side: f32 = 11.75
+    k.round_panel(w.ring(r1 - 0.95), sides == 0, side, 1.9, if sides == 4 { 1 } else if sides == 6 { [0u64, 1, 4][d.pick(3)] } else { [0u64, 1, 2, 2, 3, 4][d.pick(6)] }, faces, seed, h1, h2)
+    let s = k.since()
+    let edge = side * 0.97
+    k.cutout([[v2(-40.0, -40.0), v2(40.0, -40.0), v2(40.0, 40.0), v2(-40.0, 40.0)], [v2(-edge, -edge), v2(edge, -edge), v2(edge, edge), v2(-edge, edge)]])
+    k.ply(s, 0.02, WHITE, 0.0)
+    let p = Plate.new(k)
+    p.day = Daylight { sun: v3(-0.40, 0.44, 0.80).norm(), within: v3(1.7, 1.55, 1.3), from: 10.0, to: deep * 0.9, ..Daylight {} }
+    p.dress(scheme)
+    let c1 = p.colors.paints.clone()
+    let i2 = h2.to_u64()
+    let io = other.to_u64()
+    p.depths(way_for(mut d), own, other, h2, 1)
+    p.colors.run(RUN3, [(0.0, c1[i2 + 2]), (0.4, c1[i2 + 3]), (1.0, c1[i2 + 4])])
+    p.colors.run(RUN4, [(0.0, c1[io + 1]), (0.25, c1[io + 2]), (0.6, c1[io + 3]), (1.0, c1[i2 + 4])])
+    p.colors.run(RUN5, [(0.0, c1[io + 2]), (0.4, c1[io + 4]), (1.0, c1[i2 + 4])])
+    p
+}
+fn light_in(r0: f32, r1: f32, a: f32, half: f32, bar: f32, sharp: f32) -> Vec<V2> {
+    let q1 = max(r1 * sin(half) - bar, 0.05)
+    let spring = r0
+    for _ in 0..20 { spring = r0 + arch_rise(max(spring * sin(half) - bar, 0.04), sharp) }
+    let q0 = max(spring * sin(half) - bar, 0.04)
+    let out: Vec<V2> = [v2(r1, q1)]
+    for p in arch(q0, sharp, 8) { out.push(v2(spring - p.y, p.x)) }
+    out.push(v2(r1, -q1))
+    [p.turn(a) for p in out]
+}

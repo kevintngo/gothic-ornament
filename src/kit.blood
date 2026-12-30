@@ -1,0 +1,111 @@
+namespace ornament
+
+@derive(Copy)
+pub struct Tri {
+    pub a: V3, pub b: V3, pub c: V3
+    pub na: V3, pub nb: V3, pub nc: V3
+    pub ua: V2, pub ub: V2, pub uc: V2
+    pub part: u32
+    pub look: u32
+    pub dye: u32
+    pub dye2: u32
+    pub blend: V3
+}
+
+pub struct Kit {
+    pub tris: Vec<Tri>
+    pub plies: Vec<Ply> = []
+    pub strips: Vec<Strip> = []
+    pub cutouts: Vec<Cutout> = []
+    pub slants: Vec<Slant> = []
+    pub slant: u32 = 0
+    pub eye: V3 = V3 {}
+    pub sheet: V3 = V3 { x: 0.45, y: -0.65, z: 32.0 }
+    pub at: Xf
+    pub look: u32
+    pub dye: u32
+    pub part: u32
+    pub dice: Dice
+    pub fine: f32 = 1.0
+    pub dye2: u32 = 0
+    pub fade: Fade = Fade.None
+}
+
+@derive(Copy)
+pub enum Fade {
+    None
+    Line(V3, V3)
+    Ring(V3, f32, f32)
+}
+fn Fade.at(q: Fade, p: V3) -> f32 {
+    match q {
+        .None => 0.0
+        .Line(a, b) => { let d = b.sub(a); sat(p.sub(a).dot(d) / max(d.dot(d), 0.000001)) }
+        .Ring(c, r0, r1) => sat((p.sub(c).len() - r0) / (r1 - r0))
+    }
+}
+pub fn Kit.wear(mut k: Kit, look: u32, dye: u32) { k.look = look; k.dye = dye; k.dye2 = 0 }
+pub fn Kit.shade_to(mut k: Kit, look: u32, dye: u32, dye2: u32, fade: Fade) { k.look = look; k.dye = dye; k.dye2 = dye2; k.fade = fade }
+
+pub fn Kit.new(seed: u32) -> Kit {
+    Kit { tris: [], at: Xf {}, look: 0, dye: 0, part: 1, dice: dice(seed) }
+}
+
+pub fn Kit.put(mut k: Kit, m: Xf) -> Xf {
+    let back = k.at
+    k.at = k.at.then(m)
+    back
+}
+pub fn Kit.fresh(mut k: Kit) -> u32 { k.part += 1; k.part }
+
+pub fn Kit.tri(mut k: Kit, a: V3, b: V3, c: V3, na: V3, nb: V3, nc: V3, ua: V2, ub: V2, uc: V2) {
+    let m = k.at
+    let g = m.y.len()
+    k.tris.push(Tri {
+        a: m.point(a), b: m.point(b), c: m.point(c),
+        na: m.normal(na), nb: m.normal(nb), nc: m.normal(nc),
+        ua: ua.mul(g), ub: ub.mul(g), uc: uc.mul(g), part: k.part, look: k.look, dye: k.dye, dye2: k.dye2, blend: k.blend_of(a, b, c),
+    })
+}
+
+@inline fn Kit.blend_of(k: Kit, a: V3, b: V3, c: V3) -> V3 {
+    if k.dye2 == 0 { return V3 {} }
+    v3(k.fade.at(a), k.fade.at(b), k.fade.at(c))
+}
+
+fn face_grain(p: V3, n: V3) -> V2 {
+    let up = v3(0.0, 1.0, 0.0)
+    if abs(n.y) > 0.98 { return v2(p.x, p.z) }
+    let t = up.cross(n).norm()
+    let b = n.cross(t)
+    v2(p.dot(t), p.dot(b))
+}
+
+pub fn Kit.flat3(mut k: Kit, a: V3, b: V3, c: V3) {
+    let m = k.at
+    let pa = m.point(a)
+    let pb = m.point(b)
+    let pc = m.point(c)
+    let n = pb.sub(pa).cross(pc.sub(pa))
+    if n.dot(n) < 0.00000000000001 { return }
+    n = n.norm()
+    k.tris.push(Tri { a: pa, b: pb, c: pc, na: n, nb: n, nc: n, ua: face_grain(pa, n), ub: face_grain(pb, n), uc: face_grain(pc, n), part: k.part, look: k.look, dye: k.dye, dye2: k.dye2, blend: k.blend_of(a, b, c) })
+}
+
+pub fn curve(p: [V3], fine: u64) -> Vec<V3> {
+    let out: Vec<V3> = []
+    let n = p.len()
+    for i in 0..n - 1 {
+        let a = p[if i > 0 { i - 1 } else { 0 }]
+        let b = p[i]
+        let c = p[i + 1]
+        let d = p[umin(i + 2, n - 1)]
+        for j in 0..fine {
+            let t = f(j) / f(fine)
+            let u = b.mul(2.0).add(c.sub(a).mul(t)).add(a.mul(2.0).sub(b.mul(5.0)).add(c.mul(4.0)).sub(d).mul(t * t)).add(b.mul(3.0).sub(c.mul(3.0)).add(d).sub(a).mul(t * t * t))
+            out.push(u.mul(0.5))
+        }
+    }
+    out.push(p[n - 1])
+    out
+}

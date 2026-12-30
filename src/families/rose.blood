@@ -1,0 +1,192 @@
+namespace ornament
+
+fn lobed(r: f32, n: u64, spin: f32, kind: u64, sharp: f32, fine: u64) -> Vec<V2> {
+    if kind == 0 || n > 22 { return foil2(V2 {}, r, n, spin, 0.0, fine) }
+    let h = PI / f(n)
+    let low = r / (cos(h) + sin(h) * sqrt(2.0 * sharp - 1.0))
+    let half = low * sin(h)
+    let foot = low * cos(h)
+    let one = if kind == 1 { arch(half, sharp, fine) } else { ogee(half, r - foot, fine) }
+    let out: Vec<V2> = []
+    for i in 0..n { for j in 0..one.len() - 1 { out.push(v2(foot + one[j].y, -one[j].x).turn(spin + 2.0 * h * f(i))) } }
+    out
+}
+
+fn whirl(c: V2, r: f32, n: u64, spin: f32, bar: f32) -> Vec<Vec<V2>> {
+    let out: Vec<Vec<V2>> = []
+    let half = PI / f(n)
+    for i in 0..n {
+        let a = spin + 2.0 * half * f(i)
+        let p: Vec<V2> = []
+        for side in [1.0f32, -1.0] { for j in 0..14 {
+            let u = if side > 0.0 { f(j) / 14.0 } else { 1.0 - f(j) / 14.0 }
+            let t = 0.5 - 0.5 * cos(PI * u)
+            let y = r * mix(0.12, 0.96, t)
+            let round_ = if t > 0.55 { let q = (t - 0.55) / 0.45; sqrt(max(1.0 - q * q, 0.0)) } else { 1.0 }
+            p.push(c.add(polar(y, a + 1.25 * (1.0 - t) * (1.0 - t) + side * round_ * max(half - bar / y, 0.02))))
+        } }
+        out.push(p)
+    }
+    out
+}
+
+struct Eye { c: V2, r: f32, order: u64 }
+fn ring_eyes(outer: [V2], inner: [V2], n: u64, axis: f32, even: bool, bar: f32, count: u64, least: f32) -> Vec<Eye> {
+    let half = PI / f(n)
+    let near: Vec<(V2, V2)> = []
+    for l in [outer, inner] { for i in 0..l.len() {
+        let a = l[i]
+        let q = a.angle() - axis
+        while q > PI { q -= TAU }
+        while q < -PI { q += TAU }
+        if abs(q) < half * 1.6 + 0.12 { near.push((a, l[(i + 1) % l.len()])) }
+    } }
+    let lo: f32 = 1.0e6
+    let hi: f32 = 0.0
+    for p in inner { lo = min(lo, p.len()) }
+    for p in outer { hi = max(hi, p.len()) }
+    let out: Vec<Eye> = []
+    for order in 0..count {
+        let best = V2 {}
+        let top = least
+        for i in 0..25 { for j in 0..22 {
+            let a = axis + half * (f(i) - 12.0) / 12.0
+            let p = polar(mix(lo, hi, (f(j) + 0.5) / 22.0), a)
+            if inside2(inner, p) || !inside2(outer, p) { continue }
+            let g: f32 = 1.0e6
+            for e in near { g = min(g, to_line(p, e.0, e.1)); if g < top + bar { break } }
+            g -= bar
+            for e in out { g = min(g, p.sub(e.c).len() - e.r - bar) }
+            if g > top { top = g; best = p }
+        } }
+        if top <= least { break }
+        let q = best.angle() - axis
+        while q > PI { q -= TAU }
+        while q < -PI { q += TAU }
+        let on = abs(q) < half * 0.17
+        let edge = abs(q) > half * 0.83
+        if even && on { best = polar(best.len(), axis); q = 0.0 }
+        if even && edge { best = polar(best.len(), axis + half); q = half }
+        for s in [1.0f32, -1.0] {
+            if s < 0.0 && (!even || on || edge) { continue }
+            for i in 0..n { out.push(Eye { c: polar(best.len(), axis + q * s + 2.0 * half * f(i)), r: top, order }) }
+        }
+    }
+    out
+}
+
+@derive(Copy)
+struct Tier { r: f32, n: u64, spin: f32, kind: u64, z: f32 }
+
+pub fn rose_plate(seed: u32) -> Plate {
+    let k = Kit.new(seed)
+    let d = dice(seed ^ 0x7a3b)
+    k.eye = v3(0.0, 0.0, 17.0)
+    let scheme = palettes()[d.pick(palettes().len())]
+    let hues = scheme.hues(mut d)
+    let h0 = hues[0]
+    let h1 = hues[1]
+    let h2 = hues[2]
+    let faces = livery(d.pick(6), h0, h1)
+    let base: u64 = [5u64, 6, 6, 7, 8, 8, 9, 10][d.pick(8)]
+    let kind = [0u64, 1, 1, 2][d.pick(4)]
+    let sharp = d.span(1.25, 1.9)
+    let count: u64 = [3u64, 4, 4, 5][d.pick(4)]
+    let deep = d.span(8.0, 10.5)
+    let swirl: f32 = if d.roll() < 0.6 { 0.0 } else { d.span(0.5, 1.2) * if d.roll() < 0.5 { 1.0 } else { -1.0 } }
+    let r0: f32 = 10.75
+    let tiers: Vec<Tier> = []
+    let z: f32 = 1.9
+    let edged = d.roll() < 0.7 || base == 9
+    for i in 0..count + 1 {
+        let t = f(i) / f(count)
+        let n = if i == 0 && edged { base * 4 } else if t < 0.4 && base < 8 { base * 2 } else { base }
+        let half = PI / f(n)
+        let before = if i > 1 && tiers[i - 1].n == n { tiers[i - 1].spin + half } else { PI * 0.5 }
+        let wide = mix(r0, 1.75, power(t, 0.95)) * (k.eye.z - z) / (k.eye.z - 1.9)
+        tiers.push(Tier { r: wide, n, spin: before + if i > 0 { swirl * 0.30 * half } else { 0.0 }, kind: if i == 0 && edged { 0 } else { kind }, z })
+        z -= deep / f(count) * mix(0.75, 1.25, t)
+    }
+    let side: f32 = 12.1
+    k.round_panel(lobed(tiers[0].r, tiers[0].n, tiers[0].spin, tiers[0].kind, sharp, 9), false, side, tiers[0].z, [0u64, 1, 2, 2, 3, 3][d.pick(6)], faces, seed, h1, h2)
+    let fills: [u64; 3] = [d.pick(5), d.pick(3), d.pick(3)]
+    let shine: [u32; 3] = [h2 + 3, if d.roll() < 0.5 { h1 + 3 } else { h2 + 3 }, h1 + 3]
+    for i in 1..count + 1 {
+        let a = tiers[i - 1]
+        let b = tiers[i]
+        let t = f(i) / f(count)
+        let twist = swirl * 0.22 * PI / f(a.n)
+        let e = k.eye
+        let shrink = (e.z - b.z) / (e.z - a.z)
+        let rim = a.r * shrink + 0.5
+        let wall: u64 = umax(((a.z - b.z) / 0.24).to_u64(), 5)
+        for j in 0..wall {
+            let u = f(j + 1) / f(wall)
+            let q = k.since()
+            k.cutout([ring2(0.0, 0.0, rim, 72), lobed(a.r * (1.0 - 0.006 * f(j)), a.n, a.spin + u * twist, a.kind, sharp, 8)])
+            k.ply(q, mix(a.z - 0.5, b.z + 0.1, u), if j == 2 { METAL } else if j == wall - 2 { h1 + 1 } else { along_run(RUN2, t - 0.12 + 0.1 * u) }, 0.0)
+        }
+        let over = lobed(a.r * 0.965, a.n, a.spin + twist, a.kind, sharp, 8)
+        let edge = lobed(b.r, b.n, b.spin, b.kind, sharp, 10)
+        let rings: Vec<Vec<V2>> = [ring2(0.0, 0.0, rim, 72), edge.clone()]
+        let eyes = ring_eyes(over, edge, b.n, b.spin + PI / f(b.n), swirl == 0.0, 0.17, 4, 0.20)
+        let lace = k.since()
+        let glass: Vec<(V2, f32, u32)> = []
+        for q in eyes {
+            let way = q.c.angle()
+            let o = umin(q.order, 2)
+            glass.push((q.c, q.r, shine[(o + i) % 3]))
+            if q.order == 0 && q.r > 0.85 {
+                match fills[0] {
+                    0 => rings.push(foil2(q.c, q.r, 6, way, 0.0, 8))
+                    1 => { for w in whirl(q.c, q.r, 3, way, 0.09) { rings.push(w.clone()) } }
+                    2 => { for w in whirl(q.c, q.r, 5, way, 0.08) { rings.push(w.clone()) } }
+                    3 => {
+                        rings.push(ring2(q.c.x, q.c.y, q.r, 40))
+                        let g = grille(q.c, q.r + 0.04, 6, way, 1, 0.30, 0.055)
+                        for s in g.first { k.strip(s.p, s.ring, s.w) }
+                        for s in g.second { k.strip(s.p, s.ring, s.w) }
+                    }
+                    _ => {
+                        rings.push(foil2(q.c, q.r, 8, way, 0.0, 7))
+                        k.cutout(foiled(q.c, q.r * 0.56, 4, way, 0.78))
+                    }
+                }
+            } else { rings.push(foil2(q.c, q.r, if q.order == 0 { 4 + fills[1] } else { 3 + fills[umin(q.order, 2)] % 2 }, way, 0.0, 6)) }
+        }
+        if k.since().s > lace.s || k.since().c > lace.c { k.stack(lace, b.z - 0.2, 0.10, 0.03, [METAL, h1 + 1]) }
+        let q = k.since()
+        k.board(rings)
+        k.stack(q, b.z, 0.12, 0.045, [along_run(RUN1, t - 0.12), METAL, along_run(RUN2, t), h1 + 1])
+        for g in glass {
+            let l = k.since()
+            k.cutout([ring2(g.0.x, g.0.y, g.1 + 0.05, 28)])
+            k.ply(l, b.z - 0.42, g.2, 0.0)
+            k.run_into(1, g.2 - 1, g.0, g.1 * 0.2, g.1 * 1.1)
+            k.plies[k.plies.len() - 1] = Ply { look: PANE, ..k.plies[k.plies.len() - 1] }
+        }
+        let l = k.since()
+        k.strip(lobed(b.r + 0.07, b.n, b.spin, b.kind, sharp, 10), true, 0.065)
+        k.stack(l, b.z + 0.14, 0.07, 0.03, [if i % 2 == 0 { BONE } else { METAL }, h1 + 1])
+    }
+    let last = tiers[count]
+    let c = k.since()
+    let gg = grille(V2 {}, last.r * 1.02, if base % 2 == 1 { base } else { 8 }, last.spin, [0u64, 1, 2, 5][d.pick(4)], 0.28, 0.07)
+    for s in gg.first { k.strip(s.p, s.ring, s.w) }
+    for s in gg.second { k.strip(s.p, s.ring, s.w) }
+    k.stack(c, last.z - 0.9, 0.12, 0.03, [BONE, METAL, h0])
+    let l = k.since()
+    k.cutout([ring2(0.0, 0.0, 30.0, 60)])
+    k.ply(l, last.z - 2.2, h2 + 4, 0.0)
+    k.run_into(1, h2 + 2, V2 {}, 0.6, last.r * 1.2)
+    k.plies[k.plies.len() - 1] = Ply { look: PANE, ..k.plies[k.plies.len() - 1] }
+    let s = k.since()
+    let e = side * 0.97
+    k.cutout([[v2(-40.0, -40.0), v2(40.0, -40.0), v2(40.0, 40.0), v2(-40.0, 40.0)], [v2(-e, -e), v2(e, -e), v2(e, e), v2(-e, e)]])
+    k.ply(s, 0.02, WHITE, 0.0)
+    let p = Plate.new(k)
+    p.day = Daylight { sun: v3(-0.40, 0.44, 0.80).norm(), within: v3(1.5, 1.4, 1.2), from: 7.0, to: 18.0, ..Daylight {} }
+    p.dress(scheme)
+    p.depths(way_for(mut d), h0, h1, h2, 1)
+    p
+}

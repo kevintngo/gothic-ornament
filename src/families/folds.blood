@@ -1,0 +1,336 @@
+namespace ornament
+
+struct Field { p: Vec<V2>, side: Vec<u64>, tip: V2 = V2 {}, near: f32 = 0.0, far: f32 = 0.0 }
+const RIB: u64 = 9
+const SEAM: u64 = 8
+@inline fn goes_on(side: u64, soft: [bool; 4]) -> bool { side < 4 && soft[side] }
+
+fn Field.cut(q: Field, a: V2, b: V2, mut out: Vec<Field>) {
+    let n = q.p.len()
+    let d = b.sub(a).norm()
+    let l = Field { p: [], side: [] }
+    let r = Field { p: [], side: [] }
+    let off: Vec<f32> = [d.x * (p.y - a.y) - d.y * (p.x - a.x) for p in q.p]
+    for i in 0..n { if abs(off[i]) < 0.004 { off[i] = 0.0 } }
+    for i in 0..n {
+        let s = off[i]
+        let t = off[(i + 1) % n]
+        if s >= 0.0 { l.p.push(q.p[i]); l.side.push(if s == 0.0 && t <= 0.0 { RIB } else { q.side[i] }) }
+        if s <= 0.0 { r.p.push(q.p[i]); r.side.push(if s == 0.0 && t >= 0.0 { RIB } else { q.side[i] }) }
+        if s * t < 0.0 {
+            let m = q.p[i].lerp(q.p[(i + 1) % n], s / (s - t))
+            l.p.push(m)
+            r.p.push(m)
+            l.side.push(if s > 0.0 { RIB } else { q.side[i] })
+            r.side.push(if s > 0.0 { q.side[i] } else { RIB })
+        }
+    }
+    if l.p.len() > 2 && l.room() > 0.0001 { out.push(l) }
+    if r.p.len() > 2 && r.room() > 0.0001 { out.push(r) }
+}
+fn Field.room(q: Field) -> f32 {
+    let s: f32 = 0.0
+    for i in 0..q.p.len() { let a = q.p[i]; let b = q.p[(i + 1) % q.p.len()]; s += a.x * b.y - b.x * a.y }
+    s * 0.5
+}
+fn Field.gap(q: Field, p: V2, soft: [bool; 4]) -> f32 {
+    let best: f32 = 1.0e6
+    for i in 0..q.p.len() {
+        if goes_on(q.side[i], soft) { continue }
+        best = min(best, to_line(p, q.p[i], q.p[(i + 1) % q.p.len()]))
+    }
+    best
+}
+fn Field.point(mut q: Field, soft: [bool; 4]) {
+    let n = q.p.len()
+    let best: f32 = -1.0
+    let open_: Vec<bool> = [goes_on(s, soft) for s in q.side]
+    let first = n
+    let second = n
+    for i in 0..n { if open_[i] && open_[(i + n - 1) % n] { first = i; second = (i + n - 1) % n; q.tip = q.p[i]; best = 1.0e6; break } }
+    if first == n {
+        let sides = q.side.clone()
+        for i in 0..n {
+            if !open_[i] { continue }
+            for j in 0..n { q.side[j] = if open_[j] && j != i { SEAM } else { sides[j] } }
+            for j in 1..24 {
+                let c = q.p[i].lerp(q.p[(i + 1) % n], f(j) / 24.0)
+                let g = q.gap(c, soft)
+                if g > best { best = g; q.tip = c; first = i }
+            }
+        }
+        q.side = sides
+    }
+    for i in 0..n { if open_[i] && i != first && i != second { q.side[i] = SEAM } }
+    if best < 0.0 {
+        let c = V2 {}
+        for p in q.p { c = c.add(p.mul(1.0 / f(n))) }
+        let hop = c.sub(q.p[0]).len() * 0.4
+        best = q.gap(c, soft)
+        while hop > 0.003 {
+            let from = c
+            for j in 0..12 { let e = from.add(polar(hop, f(j) * TAU / 12.0)); let g = q.gap(e, soft); if g > best && inside2(q.p, e) { best = g; c = e } }
+            if c.x == from.x && c.y == from.y { hop *= 0.5 }
+        }
+        q.tip = c
+    }
+    q.near = q.gap(q.tip, soft)
+    for p in q.p { q.far = max(q.far, p.sub(q.tip).len()) }
+}
+
+fn net_for(mut d: Dice, o: V2, m: V2, c: V2, soft: [bool; 4], least: f32, few: u64) -> Vec<Field> {
+    let best: Vec<Field> = []
+    let top: f32 = -1.0e6
+    let size = m.sub(o).len()
+    for _ in 0..70 {
+        let t = d.span(0.30, 0.68)
+        let u = d.span(0.24, 0.72)
+        let v = d.span(0.30, 0.70)
+        let ends: [(V2, u64, u64); 8] = [(o, 1, 2), (m, 1, 3), (c, 2, 3), (o.lerp(m, t), 1, 1), (o.lerp(c, u), 2, 2), (m.lerp(c, v), 3, 3), (o.lerp(m, min(t + 0.26, 0.86)), 1, 1), (o.lerp(c, min(u + 0.24, 0.88)), 2, 2)]
+        let used: [u64; 8] = [0; 8]
+        let all: Vec<Field> = [Field { p: [o, m, c], side: [1, 3, 2] }]
+        let want = few + d.pick(3)
+        let got: u64 = 0
+        for _ in 0..20 {
+            if got == want { break }
+            let i = d.pick(8)
+            let j = d.pick(8)
+            let a = ends[i]
+            let b = ends[j]
+            if i == j || a.1 == b.1 || a.1 == b.2 || a.2 == b.1 || a.2 == b.2 { continue }
+            let next: Vec<Field> = []
+            for q in all { q.cut(a.0, b.0, mut next) }
+            if next.len() == all.len() { continue }
+            all = next
+            used[i] += 1
+            used[j] += 1
+            got += 1
+        }
+        let score: f32 = d.roll() * 1.2
+        for q in mut all {
+            q.point(soft)
+            if q.near < least * size { score -= 6.0 }
+            if q.far > q.near * 4.6 { score -= 1.6 }
+        }
+        for i in 3..8 { if used[i] > 1 { score += 1.0 } else if used[i] == 1 { score -= 0.35 } }
+        if all.len() < 3 { score -= 3.0 }
+        if score > top { top = score; best = all }
+    }
+    best
+}
+
+@derive(Copy)
+struct Copy_ { at: V2, a: f32, flip: f32 }
+fn Copy_.put(q: Copy_, p: V2) -> V2 { v2(p.x, p.y * q.flip).turn(q.a).add(q.at) }
+fn Copy_.owns(q: Copy_, p: V2) -> bool {
+    if p.len() < 0.05 { return q.flip > 0.0 && q.a < 0.8 }
+    q.flip > 0.0 || p.y > 0.05
+}
+const LOW: f32 = -0.7
+
+const REACH: f32 = 15.0
+@inline fn upward(n: V3) -> V3 { let q = n.norm(); if q.z < 0.0 { q.mul(-1.0) } else { q } }
+fn Kit.fold_side(mut k: Kit, g: Copy_, tip: V2, l: [V3], s0: (f32, f32), s1: (f32, f32), first: bool) {
+    let n = l.len()
+    let _ = k.fresh()
+    let p: Vec<V3> = [g.put(tip.lerp(q.flat2(), s0.0)).at(if first { q.z } else { s0.1 }) for q in l]
+    let e: Vec<V3> = [g.put(tip.lerp(q.flat2(), s1.0)).at(s1.1) for q in l]
+    let way: Vec<V3> = [upward(p[umin(i + 1, n - 1)].sub(p[if i > 0 { i - 1 } else { 0 }]).cross(e[i].sub(p[i]))) for i in 0..n]
+    let high = sqrt(q2(p[n / 2].sub(e[n / 2])))
+    let along: f32 = 0.0
+    for i in 0..n - 1 {
+        let next = along + p[i + 1].sub(p[i]).len()
+        let a = v2(along, 0.0)
+        let b = v2(next, 0.0)
+        let c = v2(next, high)
+        let d = v2(along, high)
+        k.tri(p[i], p[i + 1], e[i + 1], way[i], way[i + 1], way[i + 1], a, b, c)
+        if s1.0 > 0.0 { k.tri(p[i], e[i + 1], e[i], way[i], way[i + 1], way[i], a, c, d) }
+        let m = k.tris.len()
+        for j in m - if s1.0 > 0.0 { 2u64 } else { 1 }..m { let t = k.tris[j]; k.tris[j] = Tri { blend: v3(t.ua.y / high, t.ub.y / high, t.uc.y / high), ..t } }
+        along = next
+    }
+}
+@inline fn q2(a: V3) -> f32 { a.dot(a) }
+fn Kit.fold_rib(mut k: Kit, g: Copy_, l: [V3], wide: f32) {
+    let p: Vec<V3> = [g.put(q.flat2()).at(q.z) for q in l]
+    let n = p.len()
+    if max(abs(p[0].x), abs(p[0].y)) > REACH && max(abs(p[n - 1].x), abs(p[n - 1].y)) > REACH { return }
+    let _ = k.fresh()
+    for i in 0..n - 1 {
+        let s = p[umin(i + 1, n - 1)].sub(p[if i > 0 { i - 1 } else { 0 }]).flat2().norm().left().mul(wide).at(0.0)
+        let t = p[umin(i + 2, n - 1)].sub(p[i]).flat2().norm().left().mul(wide).at(0.0)
+        let h = v3(0.0, 0.0, wide * 0.9)
+        let a = p[i]
+        let b = p[i + 1]
+        k.flat3(a.add(s), a.add(h), b.add(h))
+        k.flat3(a.add(s), b.add(h), b.add(t))
+        k.flat3(a.sub(s), b.sub(t), b.add(h))
+        k.flat3(a.sub(s), b.add(h), a.add(h))
+    }
+}
+
+fn Kit.keystone(mut k: Kit, p: V2, foot: f32, lift: f32, r: f32, n: u64, h1: u32, h2: u32) {
+    let z = foot + lift
+    let l = k.since()
+    k.cutout([ring2(p.x, p.y, r * 1.12, 32)])
+    k.ply(l, z + 0.03, h2 + 4, 0.0)
+    k.plies[k.plies.len() - 1] = Ply { look: PANE, ..k.plies[k.plies.len() - 1] }
+    let a = k.since()
+    k.board([foil2(p, r * 1.36, n * 2, PI * 0.5, 0.0, 7), ring2(p.x, p.y, r * 1.02, 40)])
+    k.stack(a, z + 0.20, 0.08 + lift * 0.18, 0.03, [h1 + 1, METAL, h1 + 2, METAL, h1 + 1])
+    let b = k.since()
+    if r > 0.7 {
+        let g = grille(p, r * 1.04, n, PI * 0.5, 1, 0.36, r * 0.055)
+        for s in g.first { k.strip(s.p, s.ring, s.w) }
+        for s in g.second { k.strip(s.p, s.ring, s.w) }
+        k.strip(ring2(p.x, p.y, r * 0.36, 24), true, r * 0.07)
+    } else { k.board([foil2(p, r * 0.92, n, PI * 0.5, 0.0, 6), ring2(p.x, p.y, r * 0.26, 14)]) }
+    k.strip(ring2(p.x, p.y, r * 1.08, 40), true, r * 0.09)
+    k.stack(b, z + 0.38, 0.09, 0.035, [BONE, h1 + 2])
+}
+
+pub fn folds_plate(seed: u32) -> Plate {
+    let k = Kit.new(seed)
+    let d = dice(seed ^ 0x51c9)
+    k.eye = v3(0.0, 0.0, 26.0)
+    let scheme = palettes()[d.pick(palettes().len())]
+    let hues = scheme.hues(mut d)
+    let h0 = hues[0]
+    let h1 = hues[1]
+    let h2 = hues[2]
+    let six = d.roll() < 0.35
+    let across = [1u64, 2, 2, 3][d.pick(4)]
+    let tilted = !six && d.roll() < 0.3
+    if tilted && across == 3 { across = 2 }
+    let size: f32 = if six { [13.4f32, 7.7, 6.7][d.pick(3)] } else { 13.4 / f(across) * if tilted { 0.7071 } else { 1.0 } }
+    let o = V2 {}
+    let m = v2(size, 0.0)
+    let c = v2(size, size * if six { 0.57735 } else { 1.0 })
+    let soft: [bool; 4] = [false, d.roll() < 0.55, d.roll() < 0.55, d.roll() < 0.65]
+    let net = net_for(mut d, o, m, c, soft, if size > 9.0 { 0.034 } else if size > 5.0 { 0.05 } else { 0.085 }, if size > 9.0 { 4 } else if size > 5.0 { 2 } else { 1 })
+    let around: u64 = if six { 6 } else { 4 }
+    let spots_: Vec<V2> = []
+    let reach = REACH
+    for i in 0..13 { for j in 0..13 {
+        let a = f(i) - 6.0
+        let b = f(j) - 6.0
+        let p = if six { v2(2.0 * a + b, b * 1.73205).mul(size) } else { v2(2.0 * a, 2.0 * b).mul(size) }
+        if !six && across == 2 { p = p.add(v2(size, size)) }
+        if tilted { p = p.turn(PI * 0.25) }
+        if abs(p.x) < reach + size * 1.42 && abs(p.y) < reach + size * 1.42 { spots_.push(p) }
+    } }
+    let copies: Vec<Copy_> = []
+    for p in spots_ { for i in 0..around { for s in [1.0f32, -1.0] { copies.push(Copy_ { at: p, a: TAU * f(i) / f(around) + if tilted { PI * 0.25 } else { 0.0 }, flip: s }) } } }
+    let high = size * d.span(0.20, 0.42)
+    let long = c.len()
+    let steep = d.span(0.85, 1.25)
+    let up = d.roll() < 0.30
+    let leaves: u64 = [3u64, 4, 4, 5][d.pick(4)]
+    let bow: f32 = if d.roll() < 0.45 { d.span(0.10, 0.17) * if d.roll() < 0.6 { 1.0 } else { -1.0 } } else { 0.0 }
+    let clear: f32 = 12.0
+    let ends: Vec<(V2, f32)> = []
+    let kinds: Vec<u64> = [(min(q.tip.len() / long, 1.0) * 2.99).to_u64() for q in net]
+    if !kinds.any({ q => q != kinds[0] }) { kinds = [i % 3 for i in 0..net.len()] }
+    for ni in 0..net.len() {
+        let q = net[ni].clone()
+        let kind = kinds[ni]
+        let from = [h0 + 1, h1 + 1, h0 + 2][kind]
+        let to = [h2 + 3, h1 + 3, h0 + 4][kind]
+        let deep_at: Vec<f32> = [LOW - high * power(p.sub(c).len() / long, 1.2) for p in q.p]
+        let foot: f32 = 0.0
+        for z in deep_at { foot += z / f(deep_at.len()) }
+        let fall = if up { -min(q.near * steep * 0.8, -0.1 - foot) } else { q.near * steep }
+        let share = min(0.50, 0.92 * q.near / q.far)
+        let glass = !up && q.near * share > 0.34
+        let steps: Vec<(f32, f32)> = [(1.0, foot)]
+        if q.near > 1.5 { steps.push((0.62, foot - fall * 0.30)) }
+        steps.push(if glass { (share, foot - fall * 0.72) } else { (0.0, foot - fall) })
+        let lines: Vec<Vec<V3>> = []
+        let main: Vec<bool> = []
+        for i in 0..q.p.len() {
+            if goes_on(q.side[i], soft) { continue }
+            let j = (i + 1) % q.p.len()
+            let a = q.p[i]
+            let b = q.p[j]
+            for x in [(a, deep_at[i]), (b, deep_at[j])] { if !ends.any({ y => y.0.sub(x.0).len() < 0.05 }) { ends.push(x) } }
+            if q.side[i] == RIB && bow != 0.0 {
+                let n = b.sub(a).left()
+                let way = n.dot(a.add(b))
+                if (if abs(way) > 0.001 * n.dot(n) { way } else { n.y }) < 0.0 { n = n.mul(-1.0) }
+                let l: Vec<V3> = []
+                for v in 0..11 { let t = f(v) / 10.0; let p = a.lerp(b, t).add(n.mul(4.0 * bow * t * (1.0 - t))); l.push(p.at(mix(deep_at[i], deep_at[j], t))) }
+                lines.push(l)
+            } else { lines.push([a.at(deep_at[i]), b.at(deep_at[j])]) }
+            main.push(q.side[i] < 4)
+        }
+        for g in copies {
+            let mid = g.put(q.tip)
+            if abs(mid.x) > reach + q.far || abs(mid.y) > reach + q.far { continue }
+            let whole = max(abs(mid.x), abs(mid.y)) + q.near * share < clear
+            for l in lines { for m in 0..steps.len() - 1 {
+                let s0 = steps[m]
+                let s1 = steps[m + 1]
+                let last = m + 2 == steps.len()
+                let end: (f32, f32) = if last && glass && !whole { (0.0, foot - fall) } else { s1 }
+                let inner = steps.len() > 2 && last
+                k.shade_to(CARD, if inner { h2 + 2 } else { from }, if inner { h2 + 4 } else if steps.len() > 2 { from + 1 } else { to }, .None)
+                k.fold_side(g, q.tip, l, s0, end, m == 0)
+                if last { continue }
+                k.wear(CARD, METAL)
+                k.fold_rib(g, [v3(mix(q.tip.x, p.x, s1.0), mix(q.tip.y, p.y, s1.0), s1.1 + 0.02) for p in l], 0.045 + 0.004 * size)
+            } }
+            if up && whole && q.near * share > 0.34 && g.owns(q.tip) {
+                let r = q.near * share
+                let z = foot - fall
+                let a = k.since()
+                k.board([foil2(mid, r * 1.10, leaves * 2, PI * 0.5, 0.0, 7), ring2(mid.x, mid.y, r * 0.44, 24)])
+                k.stack(a, z + 0.10, 0.08, 0.035, [h1 + 1, METAL])
+                let b = k.since()
+                k.board([foil2(mid, r * 0.66, leaves, PI * 0.5, 0.0, 7), ring2(mid.x, mid.y, r * 0.19, 16)])
+                k.stack(b, z + 0.26, 0.08, 0.035, [BONE, h1 + 3])
+            }
+            if glass && whole && g.owns(q.tip) {
+                let z = steps[steps.len() - 1].1
+                let r = q.near * share
+                let a = k.since()
+                k.board([ring2(mid.x, mid.y, q.far * share + 0.05, 24), foil2(mid, r * 0.86, leaves, PI * 0.5, 0.0, 9)])
+                k.stack(a, z, 0.10, 0.03, [METAL, h1 + 1])
+                let l = k.since()
+                k.cutout([ring2(mid.x, mid.y, r, 24)])
+                k.ply(l, z - 0.36, h2 + 4, 0.0)
+                k.run_into(1, h2 + 2, mid, 0.0, r)
+                k.plies[k.plies.len() - 1] = Ply { look: PANE, ..k.plies[k.plies.len() - 1] }
+            }
+        }
+        for i in 0..lines.len() {
+            k.wear(CARD, if main[i] { METAL } else { BONE })
+            let wide: f32 = (if main[i] { 0.032 } else { 0.022 }) * sqrt(size * 8.0)
+            for g in copies { k.fold_rib(g, [p.go(EYE, -0.02) for p in lines[i]], wide) }
+        }
+    }
+    for e in ends {
+        let big = e.0.len() < 0.05 || e.0.sub(c).len() < 0.05
+        let r: f32 = (if big { 0.19 } else { 0.115 }) * sqrt(size * 1.6)
+        for g in copies {
+            if !g.owns(e.0) { continue }
+            let p = g.put(e.0)
+            if max(abs(p.x), abs(p.y)) * k.eye.z / (k.eye.z - e.1) > 12.9 { continue }
+            if e.0.len() < 0.05 {
+                let r = min(max(size * if up { 0.10 } else { 0.12 }, 0.45), if up { 1.3 } else { 1.6 })
+                let rim = r * 1.4
+                let lift = high * (1.0 - power(1.0 - rim / long, 1.2)) + if up { rim * sin(PI / f(around)) * steep * 0.8 } else { 0.0 }
+                k.keystone(p, e.1 + 0.029 * sqrt(size * 8.0), lift, r, around, h1, h2)
+                continue
+            }
+            let a = k.since()
+            k.board([foil2(p, r, if big { around * 2 } else { 4 }, PI * 0.5, 0.0, 6), ring2(p.x, p.y, r * 0.30, 14)])
+            k.stack(a, e.1 + 0.36 + if up { r * 0.7 * steep } else { 0.0 }, 0.09, 0.04, [if big { METAL } else { BONE }, h1 + 2, h1])
+        }
+    }
+    k.square_frame(mut d, seed, h0, h1, h2)
+    let p = Plate.new(k)
+    p.day = Daylight { sun: v3(-0.40, 0.44, 0.80).norm(), within: v3(0.5, 0.45, 0.4), from: 5.0, to: 14.0, ..Daylight {} }
+    p.dress(scheme)
+    p
+}

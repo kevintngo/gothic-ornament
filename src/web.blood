@@ -1,0 +1,67 @@
+namespace ornament.web
+
+struct Kept { ribbons: ornament.Ribbons, wash: Vec<u8>, near: Vec<u8>, ww: u32, wh: u32, dots: u32, reach: ornament.V2, main: ornament.V3, words: Vec<u8> }
+
+@export("piece_draw")
+pub fn piece_draw(kind: u32, seed: u32, dots: u32) -> u64 {
+    if kind.to_u64() >= ornament.KINDS.len() { return 0 }
+    let .Some(plate) = ornament.make(ornament.KINDS[kind.to_u64()], seed) else { return 0 }
+    provide { std.tasks.PoolTasks } {
+        let d = ornament.draw(plate, dots.to_f32(), ornament.Cut {})
+        let kept = Kept { ribbons: d.ribbons(), wash: d.wash.bytes(), near: d.near_bytes(), ww: (d.wash.w * 2).to_u32(), wh: (d.wash.h * 2).to_u32(), dots: d.fr.w.to_u32(), reach: d.reach(), main: d.main, words: std.bytes.of_str(d.words).clone() }
+        match std.hot.try_box_new(kept) {
+            .Ok(n) => n
+            .Err(_) => 0
+        }
+    }
+}
+
+@export("piece_facts")
+pub fn piece_facts(piece: u64, mut out: [u32]) {
+    let _ = std.hot.try_with_box(piece, { k: Kept =>
+        out[0] = (k.ribbons.corners.len() / ornament.CORNER).to_u32()
+        out[1] = k.ww
+        out[2] = k.wh
+        out[3] = k.dots
+        out[4] = ((k.reach.x + 1.0) * 1000000.0).to_u32()
+        out[5] = ((k.reach.y + 1.0) * 1000000.0).to_u32()
+        let c = v3b(k.main)
+        out[6] = c[0].to_u32() << 16 | c[1].to_u32() << 8 | c[2].to_u32()
+    })
+}
+
+fn v3b(c: ornament.V3) -> [u8; 3] { [(ornament.to_screen(c.x) * 255.0 + 0.5).to_u8(), (ornament.to_screen(c.y) * 255.0 + 0.5).to_u8(), (ornament.to_screen(c.z) * 255.0 + 0.5).to_u8()] }
+
+@export("piece_words")
+pub fn piece_words(piece: u64, mut out: [u8]) {
+    let _ = std.hot.try_with_box(piece, { k: Kept =>
+        let n = std.num.min(k.words.len(), out.len() - 1)
+        out[0] = n.to_u8()
+        for i in 0..n { out[i + 1] = k.words[i] }
+    })
+}
+
+@export("piece_take")
+pub fn piece_take(piece: u64, mut corners: [u8], mut marks: [u32], mut wash: [u8], mut near: [u8]) {
+    let _ = std.hot.try_with_box(piece, { k: Kept =>
+        for i in 0..corners.len() { corners[i] = k.ribbons.corners[i] }
+        for i in 0..marks.len() { marks[i] = k.ribbons.marks[i] }
+        for i in 0..wash.len() { wash[i] = k.wash[i] }
+        for i in 0..near.len() { near[i] = k.near[i] }
+    })
+}
+
+@export("piece_drop")
+pub fn piece_drop(piece: u64) { let _ = std.hot.try_box_drop<Kept>(piece) }
+
+@export("paper_square")
+pub fn paper_square(mut out: [u8], size: u32) {
+    let n = size.to_u64()
+    for i in 0..n * n {
+        let x = ornament.f(i % n) + 0.5
+        let y = ornament.f(i / n) + 0.5
+        let t = ornament.tooth(x, y)
+        out[i * 2] = (ornament.sat((ornament.paper_light(x, y, t, 1.0) - 0.8) * 2.5) * 255.0 + 0.5).to_u8()
+        out[i * 2 + 1] = (ornament.sat(t * 0.4 + 0.5) * 255.0 + 0.5).to_u8()
+    }
+}

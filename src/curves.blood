@@ -1,0 +1,132 @@
+namespace ornament
+
+@inline(always) pub fn polar(r: f32, a: f32) -> V2 { v2(r * cos(a), r * sin(a)) }
+@inline(always) pub fn V2.turn(p: V2, a: f32) -> V2 { v2(p.x * cos(a) - p.y * sin(a), p.x * sin(a) + p.y * cos(a)) }
+@inline(always) pub fn V2.left(p: V2) -> V2 { v2(-p.y, p.x) }
+@inline(always) pub fn V2.at(p: V2, z: f32) -> V3 { v3(p.x, p.y, z) }
+@inline(always) pub fn V2.angle(p: V2) -> f32 { std.f32.atan2(p.y, p.x) }
+pub fn lift(p: [V2], z: f32) -> Vec<V3> { [v3(q.x, q.y, z) for q in p] }
+
+pub fn power(t: f32, p: f32) -> f32 { std.f32.pow(max(t, 0.0), p) }
+
+pub fn through(p: [V2], x: f32) -> f32 {
+    let n = p.len()
+    if x <= p[0].x { return p[0].y }
+    if x >= p[n - 1].x { return p[n - 1].y }
+    let i: u64 = 0
+    while x > p[i + 1].x { i += 1 }
+    let a = p[i]
+    let b = p[i + 1]
+    let h = b.x - a.x
+    let d = (b.y - a.y) / h
+    let before = if i > 0 { (a.y - p[i - 1].y) / (a.x - p[i - 1].x) } else { d }
+    let after = if i + 2 < n { (p[i + 2].y - b.y) / (p[i + 2].x - b.x) } else { d }
+    let m0 = if before * d <= 0.0 { 0.0 } else { (before + d) * 0.5 }
+    let m1 = if after * d <= 0.0 { 0.0 } else { (after + d) * 0.5 }
+    let t = (x - a.x) / h
+    let t2 = t * t
+    let t3 = t2 * t
+    a.y * (2.0 * t3 - 3.0 * t2 + 1.0) + m0 * h * (t3 - 2.0 * t2 + t) + b.y * (3.0 * t2 - 2.0 * t3) + m1 * h * (t3 - t2)
+}
+
+pub fn curve2(p: [V2], fine: u64) -> Vec<V2> { [v2(q.x, q.y) for q in curve(lift(p, 0.0), fine)] }
+pub fn loop2(p: [V2], fine: u64) -> Vec<V2> {
+    let n = p.len()
+    let out: Vec<V2> = []
+    for i in 0..n {
+        let a = p[(i + n - 1) % n]
+        let b = p[i]
+        let c = p[(i + 1) % n]
+        let d = p[(i + 2) % n]
+        for j in 0..fine {
+            let t = f(j) / f(fine)
+            let u = b.mul(2.0).add(c.sub(a).mul(t)).add(a.mul(2.0).sub(b.mul(5.0)).add(c.mul(4.0)).sub(d).mul(t * t)).add(b.mul(3.0).sub(c.mul(3.0)).add(d).sub(a).mul(t * t * t))
+            out.push(u.mul(0.5))
+        }
+    }
+    out
+}
+
+pub fn ring2(x: f32, y: f32, r: f32, n: u64) -> Vec<V2> {
+    [v2(x + r * cos(f(i) / f(n) * TAU), y + r * sin(f(i) / f(n) * TAU)) for i in 0..n]
+}
+pub fn arc2(c: V2, r: f32, a: f32, b: f32, n: u64) -> Vec<V2> { [c.add(polar(r, mix(a, b, f(i) / f(n)))) for i in 0..n + 1] }
+
+pub fn arch(half: f32, sharp: f32, n: u64) -> Vec<V2> {
+    let r = half * sharp
+    let end = std.f32.acos((r - half) / r)
+    let out: Vec<V2> = []
+    for i in 0..n + 1 { let a = end * f(i) / f(n); out.push(v2(half - r + r * cos(a), r * sin(a))) }
+    for i in 0..n { let q = out[n - 1 - i]; out.push(v2(-q.x, q.y)) }
+    out
+}
+pub fn arch_rise(half: f32, sharp: f32) -> f32 {
+    let r = half * sharp
+    sqrt(r * r - (r - half) * (r - half))
+}
+pub fn opening(x: f32, y: f32, half: f32, tall: f32, sharp: f32, n: u64) -> Vec<V2> {
+    let out: Vec<V2> = [v2(x + half, y)]
+    for q in arch(half, sharp, n) { out.push(v2(x + q.x, y + tall + q.y)) }
+    out.push(v2(x - half, y))
+    out
+}
+pub fn ogee(half: f32, tall: f32, n: u64) -> Vec<V2> {
+    let out: Vec<V2> = []
+    for i in 0..n + 1 {
+        let t = f(i) / f(n)
+        let x = half * (1.0 - power(t, 2.1)) * mix(1.0, 1.0 - t, 0.62 * step(0.30, 1.0, t))
+        out.push(v2(x, tall * t))
+    }
+    for i in 0..n { let q = out[n - 1 - i]; out.push(v2(-q.x, q.y)) }
+    out
+}
+
+pub fn foil_size(r: f32, n: u64, open: f32) -> V2 {
+    let c = sin(PI / f(n))
+    let lobe = r * c / (1.0 + c) * (1.0 + open)
+    v2(lobe, r - lobe)
+}
+pub fn foil2(c: V2, r: f32, n: u64, spin: f32, open: f32, fine: u64) -> Vec<V2> {
+    let q = foil_size(r, n, open)
+    let many = umax(fine, (6.0 + q.x * 16.0).to_u64())
+    let sn = sin(PI / f(n))
+    let cs = cos(PI / f(n))
+    let far = q.y * cs + sqrt(q.x * q.x - q.y * q.y * sn * sn)
+    let reach = std.f32.atan2(far * sn, far * cs - q.y)
+    let out: Vec<V2> = []
+    for i in 0..n {
+        let a = f(i) / f(n) * TAU + spin
+        let mid = c.add(polar(q.y, a))
+        for j in 0..many { out.push(mid.add(polar(q.x, a + reach * (f(j) / f(many) * 2.0 - 1.0)))) }
+    }
+    out
+}
+
+pub fn inside2(p: [V2], q: V2) -> bool {
+    let odd = false
+    let n = p.len()
+    for i in 0..n {
+        let a = p[i]
+        let b = p[(i + 1) % n]
+        if (a.y > q.y) != (b.y > q.y) && q.x < (b.x - a.x) * (q.y - a.y) / (b.y - a.y) + a.x { odd = !odd }
+    }
+    odd
+}
+
+pub fn lengths(p: [V2]) -> Vec<f32> {
+    let out: Vec<f32> = [0.0]
+    for i in 1..p.len() { out.push(out[i - 1] + p[i].sub(p[i - 1]).len()) }
+    out
+}
+pub fn along2(p: [V2], len: [f32], t: f32) -> (V2, V2) {
+    let n = p.len()
+    let at = sat(t) * len[n - 1]
+    let lo: u64 = 0
+    let hi = n - 1
+    while hi - lo > 1 { let m = (lo + hi) / 2; if len[m] <= at { lo = m } else { hi = m } }
+    let k = (at - len[lo]) / max(len[hi] - len[lo], 0.000001)
+    let a = p[if lo > 0 { lo - 1 } else { 0 }]
+    let b = p[umin(hi + 1, n - 1)]
+    (p[lo].lerp(p[hi], k), b.sub(a).norm())
+}
+pub fn even2(p: [V2], n: u64) -> Vec<V2> { let l = lengths(p); [along2(p, l, f(i) / f(umax(n - 1, 1))).0 for i in 0..n] }

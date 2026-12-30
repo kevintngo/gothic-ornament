@@ -1,0 +1,111 @@
+namespace ornament
+
+pub struct Palette {
+    pub words: str
+    pub a: (u32, u32, u32)
+    pub b: (u32, u32, u32)
+    pub c: (u32, u32, u32)
+    pub bone: u32
+    pub metal: u32
+}
+
+pub fn palettes() -> Vec<Palette> {
+    [
+        Palette { words: "red, blue, and gold", a: (0x5a0a16, 0xb01a28, 0xe4503a), b: (0x12235e, 0x2a52a8, 0x5f8fdc), c: (0x8a4a0c, 0xdd9426, 0xf8cc60), bone: 0xe8dec8, metal: 0xd2a347 },
+        Palette { words: "wine red, teal, and gold", a: (0x3f0a1e, 0x8a1838, 0xcc4c5e), b: (0x083a42, 0x17767c, 0x58b6ae), c: (0x7a4a10, 0xcf9030, 0xf2c86c), bone: 0xe9ddc6, metal: 0xc99a48 },
+        Palette { words: "violet, pink, and gold", a: (0x2a1250, 0x6233a4, 0x9c72da), b: (0x4f0c3a, 0xb02c70, 0xe0708c), c: (0x844c12, 0xdc9c34, 0xf7cf72), bone: 0xe6dccb, metal: 0xcf9f4c },
+        Palette { words: "orange, slate blue, and gold", a: (0x6a1606, 0xcf4316, 0xf2843a), b: (0x171e36, 0x3a4a78, 0x7488b8), c: (0x8a4e0a, 0xe4a024, 0xfad062), bone: 0xe9dcc2, metal: 0xcd9438 },
+        Palette { words: "emerald green, crimson, and gold", a: (0x06382a, 0x128058, 0x50ba8a), b: (0x520a1e, 0xb0203c, 0xe2606a), c: (0x86500e, 0xdfa030, 0xf9d06c), bone: 0xe8dfca, metal: 0xd3a549 },
+        Palette { words: "blue, green, and violet", a: (0x063252, 0x12729e, 0x50b2ce), b: (0x0a3f2a, 0x1f8a5c, 0x66c48e), c: (0x34164e, 0x7a3ca8, 0xb07ada), bone: 0xe7dcc4, metal: 0xcfa044 },
+        Palette { words: "indigo, coral, and gold", a: (0x171a52, 0x343c9c, 0x6e7ad6), b: (0x7a2014, 0xd4553a, 0xf4946c), c: (0x7e4c12, 0xd69a34, 0xf4ca70), bone: 0xe9dfcb, metal: 0xc99c4c },
+        Palette { words: "rose, brown, and gold", a: (0x5c1030, 0xb02e58, 0xe26e82), b: (0x4a2412, 0x96542a, 0xd29056), c: (0x865210, 0xdca53c, 0xf6cf7a), bone: 0xecdccb, metal: 0xcb9250 },
+        Palette { words: "sea green, rust, and gold", a: (0x0d4440, 0x2a8f80, 0x72c8b0), b: (0x64220e, 0xb54e24, 0xe4884e), c: (0x82500e, 0xd9a232, 0xf7cd6a), bone: 0xe5ddc8, metal: 0xc4894a },
+        Palette { words: "purple, lime green, and crimson", a: (0x2a0f3c, 0x5c2a7a, 0x9864b4), b: (0x3c4a0c, 0x8a9c26, 0xc8d45e), c: (0x540a1c, 0xb82440, 0xe8646a), bone: 0xe6dccc, metal: 0xcba04e },
+        Palette { words: "golden yellow, dark red, and teal", a: (0x8a4c06, 0xe09a1e, 0xfbd05a), b: (0x4a0a12, 0x96202a, 0xd0544a), c: (0x0a3440, 0x1d6a7c, 0x5caab4), bone: 0xeadfc6, metal: 0xb9842c },
+        Palette { words: "forest green, rust, and gold", a: (0x12301c, 0x2f6a3a, 0x70a662), b: (0x561c0a, 0xa8431c, 0xde7c42), c: (0x7c4e0c, 0xd6a02c, 0xf5cb64), bone: 0xe7dec6, metal: 0xc49a42 },
+        Palette { words: "sapphire blue, red, and silver", a: (0x0e1c58, 0x2244a8, 0x5e8ae4), b: (0x580a18, 0xb41c2c, 0xe6584c), c: (0x6a7684, 0xb9c2cc, 0xe6ebee), bone: 0xe6e2da, metal: 0xb9bfc8 },
+        Palette { words: "red, black, and gold", a: (0x52060f, 0xb01626, 0xe64a3a), b: (0x16131a, 0x3a3440, 0x766e80), c: (0x7e4e12, 0xd8a03a, 0xf6cf74), bone: 0xe8dcc4, metal: 0xcfa04a },
+        Palette { words: "plum, olive green, and amber", a: (0x421030, 0x8c2a62, 0xc8688e), b: (0x343e0c, 0x6c7a24, 0xaab658), c: (0x844208, 0xdc8c2c, 0xf8bc66), bone: 0xeadeca, metal: 0xcb984a },
+        Palette { words: "turquoise, orange, and crimson", a: (0x06444e, 0x148a94, 0x5cc6c4), b: (0x74280c, 0xd2602a, 0xf49c5c), c: (0x540e22, 0xb02a4a, 0xe46c78), bone: 0xe8dfcb, metal: 0xd1a04a },
+        Palette { words: "purple, scarlet, and gold", a: (0x260f4c, 0x5a2a9c, 0x9068d2), b: (0x640c0a, 0xc4281e, 0xf0643c), c: (0x8a540a, 0xe2a42a, 0xfbd66a), bone: 0xe9dfca, metal: 0xd4a644 },
+        Palette { words: "deep blue, rose red, and sand", a: (0x05303e, 0x0f5c72, 0x4aa2b0), b: (0x5e1026, 0xc43c5a, 0xee8284), c: (0x86683a, 0xd4b276, 0xf2dca8), bone: 0xe6dec9, metal: 0xc7a25a },
+        Palette { words: "copper, navy blue, and dark red", a: (0x5a280c, 0xb05c26, 0xe29454), b: (0x0e1c40, 0x24407e, 0x5e80c0), c: (0x420a16, 0x8a1e30, 0xc8525a), bone: 0xeadcc4, metal: 0xc07c42 },
+        Palette { words: "dark red, moss green, and gold", a: (0x42060e, 0x8e1420, 0xd2443a), b: (0x28340f, 0x5c6e2e, 0x9cae5e), c: (0x825210, 0xd8a23c, 0xf6d07a), bone: 0xe9ddc7, metal: 0xcda04c },
+        Palette { words: "blue, gold, and red", a: (0x0b2050, 0x1e4c9c, 0x5890d8), b: (0x8a500a, 0xdd9a22, 0xfad05e), c: (0x4e0c1a, 0xa8283a, 0xe0665c), bone: 0xe8dfcc, metal: 0xd5a748 },
+        Palette { words: "orchid pink, sea green, and gold", a: (0x4a1248, 0xa03890, 0xd880bc), b: (0x0e3c34, 0x2c7a6a, 0x70bc9e), c: (0x884a0a, 0xe0982e, 0xf9c868), bone: 0xeadfcf, metal: 0xcf9e4e },
+        Palette { words: "bronze, dark teal, and brick red", a: (0x40300c, 0x8a6a26, 0xcba850), b: (0x0a3632, 0x1f6a62, 0x5eae9e), c: (0x521409, 0xa83a24, 0xde7850), bone: 0xc9b58c, metal: 0xb98a3a },
+        Palette { words: "red, steel blue, and gold", a: (0x4c0a14, 0xa8202e, 0xe0584c), b: (0x1e3048, 0x4a6a94, 0x86aad0), c: (0x7c5414, 0xd6a63e, 0xf5d47e), bone: 0xa3aab4, metal: 0xd0a852 },
+        Palette { words: "moss green, purple, and amber", a: (0x26380e, 0x58782a, 0x98b45a), b: (0x361032, 0x7a2c74, 0xb86cac), c: (0x82440a, 0xdb8a28, 0xf7bc64), bone: 0xe4dcc0, metal: 0xc79c40 },
+    ]
+}
+
+pub fn Palette.hues(q: Palette, mut d: Dice) -> Vec<u32> {
+    let shine: [f32; 3] = [shine_of(ink_from(q.a.1)), shine_of(ink_from(q.b.1)), shine_of(ink_from(q.c.1))]
+    let all: [u32; 3] = [A0, B0, C0]
+    let top: u64 = if shine[0] > shine[1] && shine[0] > shine[2] { 0 } else if shine[1] > shine[2] { 1 } else { 2 }
+    let one = all[(top + 1) % 3]
+    let two = all[(top + 2) % 3]
+    if d.roll() < 0.5 { let t = one; one = two; two = t }
+    let pale = shine[if two == A0 { 0 } else if two == B0 { 1 } else { 2 }] > shine[top] * 0.55
+    if d.roll() < 0.72 || !pale { [one, two, all[top]] } else { [one, all[top], two] }
+}
+
+pub fn paint_for(hex: u32) -> V3 {
+    let r = from_screen((hex >> 16 & 255).to_f32() / 255.0)
+    let g = from_screen((hex >> 8 & 255).to_f32() / 255.0)
+    let b = from_screen((hex & 255).to_f32() / 255.0)
+    v3(min(max(r / PAPER.x, 0.003), 1.0), min(max(g / PAPER.y, 0.003), 1.0), min(max(b / PAPER.z, 0.003), 1.0))
+}
+pub fn ink_from(hex: u32) -> V3 {
+    v3(from_screen((hex >> 16 & 255).to_f32() / 255.0), from_screen((hex >> 8 & 255).to_f32() / 255.0), from_screen((hex & 255).to_f32() / 255.0))
+}
+
+pub fn Plate.dress(mut p: Plate, q: Palette) {
+    let set: [(u32, u32); 3] = [(BONE, q.bone), (METAL, q.metal), (SOOT, 0x1c161a)]
+    for s in set { p.colors.paints[s.0.to_u64()] = paint_for(s.1) }
+    for s in [(A0, q.a), (B0, q.b), (C0, q.c)] {
+        let lo = paint_for(s.1.0)
+        let mid = paint_for(s.1.1)
+        let hi = paint_for(s.1.2)
+        let at = s.0.to_u64()
+        p.colors.paints[at] = lo
+        p.colors.paints[at + 1] = thick(lo, mid, 0.5)
+        p.colors.paints[at + 2] = mid
+        p.colors.paints[at + 3] = thick(mid, hi, 0.5)
+        p.colors.paints[at + 4] = hi
+        let m = ink_from(s.1.1)
+        let h = ink_from(s.1.2)
+        p.colors.glints[at] = lo.lerp(m.lerp(h, 0.12).mul(0.86), 0.38)
+        p.colors.glints[at + 1] = thick(lo, mid, 0.5).lerp(m.lerp(h, 0.40).mul(0.92), 0.38)
+        p.colors.glints[at + 2] = mid.lerp(h.mul(0.86), 0.38)
+    }
+    p.tint.rich = 1.0
+    p.words = q.words.clone()
+}
+
+pub fn Plate.depths(mut p: Plate, way: u64, h0: u32, h1: u32, h2: u32, first: u64) {
+    let c = p.colors.paints.clone()
+    let a = h0.to_u64()
+    let b = h1.to_u64()
+    let l = h2.to_u64()
+    let low = if first > 0 { first - 1 } else { 0 }
+    match way {
+        0 => {
+            p.colors.run(RUN1, [(0.0, c[a + first]), (0.30, c[a + 2]), (0.60, c[b + 2]), (0.85, c[l + 3]), (1.0, c[l + 4])])
+            p.colors.run(RUN2, [(0.0, c[a + low]), (0.35, c[a + 1]), (0.65, c[b + 1]), (1.0, c[l + 2])])
+        }
+        1 => {
+            p.colors.run(RUN1, [(0.0, c[a + first]), (0.35, c[a + 2]), (0.68, c[l + 2]), (1.0, c[l + 4])])
+            p.colors.run(RUN2, [(0.0, c[a + low]), (0.40, c[a + 1]), (0.72, c[l + 1]), (1.0, c[l + 2])])
+        }
+        2 => {
+            p.colors.run(RUN1, [(0.0, c[a + first]), (0.30, c[a + 2]), (0.72, c[a + 4]), (0.86, c[l + 3]), (1.0, c[l + 4])])
+            p.colors.run(RUN2, [(0.0, c[a + low]), (0.40, c[a + 1]), (0.80, c[a + 2]), (1.0, c[l + 2])])
+        }
+        _ => {
+            p.colors.run(RUN1, [(0.0, c[a + first + 1]), (0.30, c[a]), (0.52, c[b]), (0.72, c[b + 2]), (0.88, c[l + 3]), (1.0, c[l + 4])])
+            p.colors.run(RUN2, [(0.0, c[a + first]), (0.35, c[a]), (0.60, c[b]), (0.85, c[l + 1]), (1.0, c[l + 2])])
+        }
+    }
+}
+pub fn way_for(mut d: Dice) -> u64 { [0u64, 0, 0, 1, 1, 1, 2, 2, 3][d.pick(9)] }

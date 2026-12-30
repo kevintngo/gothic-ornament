@@ -1,0 +1,6 @@
+Package {
+    name: "ornament"
+    src: "src"
+    deps: [Dep { name: "image", source: .Blood }]
+    ffi: Ffi { symbols: ["piece_*", "paper_*"] }
+}

@@ -1,0 +1,108 @@
+namespace ornament
+
+fn slice2(c: V2, r: f32, n: u64, spin: f32, rib: f32, fine: u64) -> Vec<V2> {
+    let out: Vec<V2> = []
+    for i in 0..n { for j in 0..fine {
+        let u = -cos(PI * f(j) / f(fine))
+        let e = abs(u)
+        let s = sqrt(max(1.0 - e * e, 0.0))
+        out.push(c.add(polar(r * (1.0 - rib * (1.0 - s)), spin + (f(i) + 0.5 + u * 0.5) / f(n) * TAU)))
+    } }
+    out
+}
+
+pub fn vault_plate(seed: u32) -> Plate {
+    let k = Kit.new(seed)
+    let d = dice(seed ^ 0x4e55)
+    k.eye = v3(0.0, 0.0, 26.0)
+    let scheme = palettes()[d.pick(palettes().len())]
+    let hues = scheme.hues(mut d)
+    let h0 = hues[0]
+    let h1 = hues[1]
+    let h2 = hues[2]
+    let n: u64 = [4u64, 5, 6, 8][d.pick(4)]
+    let half = PI / f(n)
+    let far: f32 = if n == 4 { 15.6 } else { 13.0 }
+    let spin = if n == 4 { PI * 0.25 } else { PI * 0.5 + if n == 5 { 0.0 } else { half } }
+    let meet = far * sin(half)
+    let count: u64 = 40
+    let gap: f32 = 0.34
+    let bays_: u64 = [12u64, 16, 20, 24, 32][d.pick(5)]
+    let rib = min(1.9 / f(bays_), 0.12)
+    let start = d.span(0.16, 0.26) * meet
+    let end = meet * max(d.span(1.10, 1.22), 1.03 / (1.0 - rib))
+    let curve_ = d.span(1.7, 2.8)
+    let radius: Vec<f32> = [mix(start, end, 1.0 - power(1.0 - power(f(i) / f(count - 1), curve_), 0.8)) for i in 0..count]
+    let feet: Vec<(V2, f32)> = []
+    for j in 0..n {
+        let b = spin + f(j) * 2.0 * half
+        feet.push((polar(far, b), b))
+    }
+    let rim = 13.0 + meet * 0.9
+    for _ in 0..30 {
+        let best = v2(1.0e6, 0.0)
+        for j in 0..100 { for i in 0..50 {
+            let c = v2(f(i) * 0.45, (f(j) - 49.5) * 0.45)
+            if c.x > rim || abs(c.y) > rim || c.len() < far || c.len() > best.len() - 0.01 || c.x > 0.01 && c.x < meet * 0.93 { continue }
+            let near: f32 = 1.0e6
+            for p in feet { near = min(near, c.sub(p.0).len()) }
+            if near > meet * 1.86 { best = c }
+        } }
+        if best.x > 1.0e5 { break }
+        feet.push((best, best.angle()))
+        if best.x > 0.01 { feet.push((v2(-best.x, best.y), PI - best.angle())) }
+    }
+    for i in 0..count {
+        let t = f(i) / f(count - 1)
+        let a = k.since()
+        for p in feet { k.cutout([slice2(p.0, radius[i], bays_, p.1, rib, if bays_ < 20 { 12 } else { 8 })]) }
+        k.ply(a, -gap * f(i), if i % 6 == 1 { METAL } else { along_run(RUN1, t) }, 0.0)
+    }
+    let ribs = [if d.roll() < 0.7 { BONE } else { METAL }, if d.roll() < 0.5 { METAL } else { h1 + 3 }]
+    for p in feet { for j in 0..bays_ {
+        let a = p.1 + f(j) / f(bays_) * TAU
+        let out = polar(1.0, a)
+        let wide = (if j % 2 == 0 { 0.075 } else { 0.042 }) * sqrt(20.0 / f(bays_))
+        let _ = k.fresh()
+        k.wear(CARD, ribs[j % 2])
+        for i in 1..count - 1 {
+            let q0 = p.0.add(out.mul(radius[i] * (1.0 - rib) + 0.03))
+            let q1 = p.0.add(out.mul(radius[i + 1] * (1.0 - rib) + 0.03))
+            if abs(q0.x) > 18.0 || abs(q0.y) > 18.0 { continue }
+            let s0 = out.left().mul(wide * (0.8 + 0.7 * f(i) / f(count)))
+            let z0 = 0.10 - gap * f(i)
+            k.flat3(q0.add(s0).at(z0), q0.sub(s0).at(z0), q1.sub(s0).at(z0 - gap))
+            k.flat3(q0.add(s0).at(z0), q1.sub(s0).at(z0 - gap), q1.add(s0).at(z0 - gap))
+        }
+    } }
+    let cuts = k.since()
+    for j in 0..n {
+        let c = feet[j].0
+        if max(abs(c.x), abs(c.y)) > 12.0 { continue }
+        k.strip(ring2(c.x, c.y, start * 0.80, 40), true, start * 0.05)
+        k.board([foil2(c, start * 0.66, 6, feet[j].1, 0.0, 8), ring2(c.x, c.y, start * 0.17, 16)])
+    }
+    if k.since().c > cuts.c { k.stack(cuts, 0.20, 0.10, 0.03, [METAL, h0 + 1]) }
+    let z = -gap * f(count)
+    let a = k.since()
+    let inner = far - end + 0.6
+    let gg = grille(V2 {}, inner, n * 2, spin, d.pick(4), 0.26, 0.10)
+    for s in gg.first { k.strip(s.p, s.ring, s.w) }
+    for s in gg.second { k.strip(s.p, s.ring, s.w) }
+    k.stack(a, z - 0.2, 0.15, 0.03, [BONE, METAL, h0 + 1])
+    let l = k.since()
+    k.cutout([[v2(-60.0, -60.0), v2(60.0, -60.0), v2(60.0, 60.0), v2(-60.0, 60.0)]])
+    k.ply(l, z - 1.6, h2 + 4, 0.0)
+    k.run_into(1, h2 + 3, V2 {}, 1.0, 9.0)
+    k.plies[k.plies.len() - 1] = Ply { look: PANE, ..k.plies[k.plies.len() - 1] }
+    k.square_frame(mut d, seed, h0, h1, h2)
+    let way = d.pick(5)
+    let p = Plate.new(k)
+    p.day = Daylight { sun: v3(-0.40, 0.44, 0.80).norm(), within: v3(0.9, 0.85, 0.8), from: 5.0, to: 14.0, ..Daylight {} }
+    p.dress(scheme)
+    let c = p.colors.paints.clone()
+    let i0 = h0.to_u64()
+    let i1 = h1.to_u64()
+    if way < 3 { p.colors.run(RUN1, [(0.0, c[i0 + 4]), (0.18, c[i0 + 3]), (0.42, c[i0 + 2]), (0.60, c[i1 + 2]), (0.80, c[i1 + 1]), (1.0, c[i1])]) } else { p.colors.run(RUN1, [(0.0, c[i1 + 3]), (0.25, c[i1 + 2]), (0.50, c[i1 + 1]), (0.62, c[i0 + 2]), (0.80, c[i0 + 1]), (1.0, c[i0])]) }
+    p
+}

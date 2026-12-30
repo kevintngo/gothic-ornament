@@ -1,0 +1,655 @@
+namespace ornament
+
+@derive(Copy)
+pub struct Mouth { pub out: f32, pub big: f32, pub foot: f32, pub ys: f32, pub alone: bool, pub faces: [u32; 5] }
+pub fn Mouth.line(m: Mouth, more: f32) -> Vec<V2> { doorway(m.out + more, m.big + more, m.foot - more, m.ys, 0, 0.0) }
+pub fn Mouth.tip(m: Mouth) -> f32 { m.ys + arch_rise(m.out, m.big / m.out) }
+
+fn ray2(r0: f32, r1: f32, a: f32, half: f32, bar: f32, sharp: f32) -> Vec<V2> {
+    let q0 = max(r0 * sin(half) - bar, 0.03)
+    let spring = r1
+    for _ in 0..20 { spring = r1 - arch_rise(max(spring * sin(half) - bar, 0.05), sharp) }
+    let q1 = max(spring * sin(half) - bar, 0.05)
+    let out: Vec<V2> = [v2(r0, -q0)]
+    for p in arch(q1, sharp, 8) { out.push(v2(spring + p.y, -p.x)) }
+    out.push(v2(r0, q0))
+    [p.turn(a) for p in out]
+}
+
+@derive(Copy)
+struct Sun { c: V2, r: f32, end: f32, both: bool }
+
+fn piercings(kind: u64, field: [V2], solid: [Strip], hole: [V2], sun: Sun, low: f32, mut out: Vec<Vec<V2>>) -> Vec<(V2, f32)> {
+    let big: Vec<(V2, f32)> = []
+    let from = out.len()
+    let floor_ = if sun.both { max(low, 0.0) } else { low }
+    if kind == 2 {
+        let n = umax((sun.end * sun.r / 1.15).to_u64(), 5)
+        let rays: Vec<Strip> = [Strip { p: s.p.clone(), ring: s.ring, w: s.w } for s in solid]
+        for i in 0..n {
+            let a = sun.end * if sun.both { (f(i) + 0.5) / f(n) } else { (f(i) + 0.62) / (f(n) + 0.12) }
+            let r1 = sun.r
+            while r1 < 40.0 && inside2(field, sun.c.add(polar(r1 + 0.75, a))) && sun.c.x + r1 * cos(a) > 0.45 { r1 += 0.1 }
+            if r1 - sun.r < 1.0 || sun.c.y + sun.r * sin(a) < low { continue }
+            let l = ray2(sun.r, r1, a, sun.end / f(n) * 0.5, 0.13, 1.7)
+            for s in [1.0f32, -1.0] {
+                let p = [v2((q.x + sun.c.x) * s, q.y + sun.c.y) for q in l]
+                rays.push(Strip { p: p.clone(), ring: true, w: 0.16 })
+                out.push(p)
+            }
+        }
+        let g = gaps(rays, field, 90)
+        g.both = sun.both
+        g.hole = [p for p in hole]
+        for i in 0..g.d.len() {
+            let p = v2(g.x + f(i % g.nx) * g.step_, g.y + f(i / g.nx) * g.step_)
+            if p.y < floor_ || inside2(hole, p) { g.d[i] = -1.0; continue }
+            for r in rays { if r.ring && r.w == 0.16 && inside2(r.p, p) { g.d[i] = -1.0; break } }
+        }
+        for e in g.rounds(12, 0.17) { out.push(foil2(e.0, min(e.1, 0.8), 3 + (e.1 * 4.0).to_u64() % 2, PI * 0.5, 0.0, 6)) }
+    } else if kind == 3 {
+        let g = gaps(solid, field, 90)
+        g.both = sun.both
+        g.hole = [p for p in hole]
+        for i in 0..g.d.len() { let p = v2(g.x + f(i % g.nx) * g.step_, g.y + f(i / g.nx) * g.step_); if p.y < floor_ || inside2(hole, p) { g.d[i] = -1.0 } }
+        for e in g.rounds(64, 0.14) { big.push(e) }
+    } else {
+        let g = gaps(solid, field, 90)
+        g.both = sun.both
+        g.hole = [p for p in hole]
+        for i in 0..g.d.len() { let p = v2(g.x + f(i % g.nx) * g.step_, g.y + f(i / g.nx) * g.step_); if p.y < floor_ || inside2(hole, p) { g.d[i] = -1.0 } }
+        if kind == 1 {
+            let count: u64 = 0
+            while count < 90 {
+                let .Some(e) = g.next(0.15, true) else { break }
+                count += 1
+                if e.1 < 0.0 { continue }
+                let r = min(e.1, 0.74)
+                for s in [1.0f32, -1.0] {
+                    let c = v2(e.0.x * s, e.0.y)
+                    out.push(foil2(c, r - 0.03, if r > 0.6 { 6 } else if r > 0.28 { 4 } else { 3 }, PI * 0.5, 0.0, 6))
+                    g.close(c, r + 0.05)
+                    if abs(e.0.x) < 0.001 { break }
+                }
+            }
+        } else {
+            for e in g.rounds(12, 0.2) {
+                if e.1 > 1.1 { out.push(ring2(e.0.x, e.0.y, e.1, 60)); big.push(e) } else { out.push(foil2(e.0, e.1, 3 + (e.1 * 4.0).to_u64() % 2, PI * 0.5, 0.0, 9)) }
+            }
+        }
+    }
+    if sun.both {
+        let n = out.len()
+        for i in from..n {
+            let mid: f32 = 0.0
+            for p in out[i] { mid += p.y / f(out[i].len()) }
+            if abs(mid) < 0.06 { continue }
+            let q = [v2(p.x, -p.y) for p in out[i]]
+            out.push(q)
+        }
+        let m = big.len()
+        for i in 0..m { let e = big[i]; big.push((v2(e.0.x, -e.0.y), e.1)) }
+    }
+    big
+}
+fn Kit.fill_wells(mut k: Kit, eyes: [(V2, f32)], z: f32, n: u64, faces: [u32], h1: u32, h2: u32) {
+    let dyes: [u32; 6] = [METAL, h1 + 2, h1, METAL, faces[3], faces[4]]
+    let e0 = k.eye
+    for i in 0..7 {
+        let q = k.since()
+        let low = z - 0.50 - 0.26 * f(i)
+        let far = if e0.z > 0.0 { 1.0 + ((e0.z - low) / (e0.z - z) - 1.0) * 0.9 } else { 1.0 }
+        for e in eyes {
+            let c = v2(e0.x + (e.0.x - e0.x) * far, e0.y + (e.0.y - e0.y) * far)
+            let all = ring2(c.x, c.y, e.1 * far + 0.22, 60)
+            if i == 6 { k.cutout([all]); continue }
+            let r = e.1 * (0.97 - 0.12 * f(i)) * far
+            k.board([all, foil2(c, r, if i < 4 { n } else { n / 2 }, PI * 0.5 + if i % 2 == 0 { 0.0 } else { PI / f(n) }, 0.15, 8)])
+        }
+        if i < 6 { k.ply(q, low, dyes[i], 0.0); continue }
+        k.ply(q, low - 0.3, h2 + 4, 0.0)
+        k.plies[k.plies.len() - 1] = Ply { look: PANE, ..k.plies[k.plies.len() - 1] }
+    }
+}
+fn Kit.fill_round(mut k: Kit, eyes: [(V2, f32)], kind: u64, z: f32, seed: u32, faces: [u32], both: bool, h1: u32, h2: u32) {
+    if eyes.len() == 0 { return }
+    if kind == 3 {
+        let q = k.since()
+        k.scroll(eyes, both, seed)
+        let light = faces[0] == BONE
+        k.stack(q, z + 0.36, 0.12, 0.035, [if light { h1 + 1 } else if hash2(seed, 0x61) % 2 == 0 { METAL } else { BONE }, if light { METAL } else { h1 + 2 }, if light { h1 } else { faces[4] }])
+        return
+    }
+    if kind == 4 { k.fill_wells(eyes, z, 6 + (hash2(seed, 7) % 2).to_u64() * 2, faces, h1, h2) } else { k.fill_roses(eyes, z, (hash2(seed, 8) % 3).to_u64(), 3 + (hash2(seed, 9) % 3).to_u64(), h1, h2) }
+}
+fn Mouth.sun(m: Mouth) -> Sun { Sun { c: v2(m.out - m.big, m.ys), r: m.big + 0.62, end: std.f32.acos((m.big - m.out) / m.big), both: false } }
+
+pub fn Kit.round_panel(mut k: Kit, hole: [V2], round: bool, side: f32, z: f32, kind: u64, faces: [u32], seed: u32, h1: u32, h2: u32) {
+    let whole: Vec<V2> = [v2(-side, -side), v2(side, -side), v2(side, side), v2(-side, side)]
+    let r = hole[0].len()
+    let solid: Vec<Strip> = [Strip { p: [p for p in hole], ring: true, w: 0.36 }, Strip { p: whole.clone(), ring: true, w: 0.55 }]
+    let rings: Vec<Vec<V2>> = [whole.clone(), [p for p in hole]]
+    let eyes = piercings(if kind == 2 && !round { 1 } else { kind }, whole, solid, hole, Sun { c: V2 {}, r: r + 0.55, end: PI * 0.5, both: true }, 0.0, mut rings)
+    let a = k.since()
+    k.board(rings)
+    k.stack(a, z, 0.17, 0.05, faces)
+    let b = k.since()
+    let under: Vec<Vec<V2>> = [whole.clone(), [p.mul(1.03) for p in hole]]
+    if kind != 3 { for e in eyes { under.push(ring2(e.0.x, e.0.y, e.1 + 0.12, 60)) } }
+    k.cutout(under)
+    k.ply(b, z - 1.3, h1 + 1, 0.0)
+    k.fill_round(eyes, kind, z, seed, faces, true, h1, h2)
+    let c = k.since()
+    let e = side - 0.12
+    k.strip([v2(-e, -e), v2(e, -e), v2(e, e), v2(-e, e)], true, 0.20)
+    k.stack(c, z + 0.45, 0.15, 0.03, [if faces[0] == BONE { faces[4] } else { faces[0] }, METAL, faces[3]])
+}
+fn Kit.fill_roses(mut k: Kit, eyes: [(V2, f32)], z: f32, kind: u64, fill: u64, h1: u32, h2: u32) {
+    for e in eyes {
+        let c = k.since()
+        let g = grille(e.0, e.1 + 0.05, if e.1 > 2.0 { 8 } else { 6 }, PI * 0.5, kind, 0.28, 0.035 * e.1 + 0.02)
+        for q in g.first { k.strip(q.p, q.ring, q.w) }
+        for q in g.second { k.strip(q.p, q.ring, q.w) }
+        for q in g.eyes { if q.1 > 0.2 { k.cutout(foiled(q.0, q.1 + 0.03, fill, q.2, 0.86)) } }
+        k.stack(c, z - 0.5, 0.14, 0.03, [METAL, h1 + 2, h1])
+        let l = k.since()
+        k.cutout([ring2(e.0.x, e.0.y, e.1, 60)])
+        k.ply(l, z - 1.45, h1 + 3, 0.0)
+        k.run_into(1, h1 + 1, e.0, 0.0, e.1)
+    }
+}
+
+fn Kit.panel(mut k: Kit, m: Mouth, side: f32, lobes: u64, kind: u64, seed: u32, h1: u32, h2: u32) {
+    let a = k.since()
+    let whole: Vec<V2> = [v2(-side, -side), v2(side, -side), v2(side, side), v2(-side, side)]
+    let solid: Vec<Strip> = [Strip { p: m.line(0.0), ring: true, w: 0.36 }, Strip { p: whole.clone(), ring: true, w: 0.62 }]
+    let room = side - m.out - 1.05
+    let low = if room > 0.8 { m.ys + 0.8 } else { m.ys - 1.5 }
+    let len = lengths(arch(m.out, m.big / m.out, 26))
+    let rings: Vec<Vec<V2>> = [whole.clone(), doorway(m.out, m.big, m.foot, m.ys, lobes, if lobes > 0 { len[len.len() - 1] / f(lobes) * 0.35 } else { 0.0 })]
+    let eyes = piercings(kind, whole, solid, m.line(0.0), m.sun(), low, mut rings)
+    if room > 0.8 {
+        let x = (side + m.out) * 0.5 - 0.08
+        let base = max(m.foot, 1.4 - side)
+        let n = umax(((low - 0.5 - base) / 4.6).to_u64(), 1)
+        let one = (low - 0.5 - base) / f(n)
+        let h = room * 0.5
+        for s in [1.0f32, -1.0] { for i in 0..n {
+            let y0 = base + one * f(i)
+            rings.push([v2(p.x + x * s, p.y) for p in doorway(h, h * 1.9, y0, y0 + one - 0.5 - arch_rise(h, 1.9), 5, h * 0.24)])
+        } }
+    }
+    k.board(rings)
+    k.stack(a, 0.0, 0.17, 0.05, m.faces)
+    let b = k.since()
+    let under: Vec<Vec<V2>> = [whole.clone(), m.line(0.35)]
+    if kind != 3 { for e in eyes { under.push(ring2(e.0.x, e.0.y, e.1 + 0.12, 60)) } }
+    k.cutout(under)
+    k.ply(b, -1.5, h1 + 1, 0.0)
+    k.fill_round(eyes, kind, 0.0, seed, m.faces, false, h1, h2)
+    let c = k.since()
+    k.strip([v2(-side + 0.12, -side + 0.12), v2(side - 0.12, -side + 0.12), v2(side - 0.12, side - 0.12), v2(-side + 0.12, side - 0.12)], true, 0.20)
+    k.stack(c, 0.45, 0.15, 0.03, [if m.faces[0] == BONE { m.faces[4] } else { m.faces[0] }, METAL, m.faces[3]])
+}
+
+fn Kit.flank(mut k: Kit, mut d: Dice, x: f32, low: f32, tall: f32, m: Mouth, h1: u32, h2: u32) -> f32 {
+    let kind = d.pick(3)
+    let w: f32 = [1.9f32, 2.3, 1.7][kind]
+    let slim = d.span(2.5, 3.0)
+    for s in [1.0f32, -1.0] {
+        if kind == 1 {
+            let q = k.since()
+            let t = Tower { x: s * (x + w * 0.56), y: low, w: w * 0.86, h: tall * 0.92, s: w * slim, floors: umax((tall / 2.9).to_u64(), 2), top: 1, sharp: 1.8 }
+            k.tower(t, 0.07)
+            k.stack(q, 0.2, 0.17, 0.05, m.faces)
+            let b = k.since()
+            k.cutout([[v2(t.x - t.w * 0.45, low), v2(t.x + t.w * 0.45, low), v2(t.x + t.w * 0.45, low + t.h), v2(t.x - t.w * 0.45, low + t.h)]])
+            k.ply(b, -0.9, h2 + 3, 0.0)
+            let c = k.since()
+            for i in 0..t.floors + 1 { let y = low + t.w * 0.08 + (t.h - t.w * 0.1) * f(i) / f(t.floors); k.strip([v2(t.x - t.w * 0.62, y), v2(t.x + t.w * 0.62, y)], false, 0.10) }
+            k.stack(c, 0.42, 0.12, 0.03, [METAL, h1 + 1])
+        } else {
+            let at = k.put(shift((x + w * 0.5 + 0.12) * s, low, 0.0))
+            k.pinnacle2(w, tall, w * slim, umax((tall / 3.4).to_u64(), 2), 0.15, m.faces, h2 + 1, [METAL, h1 + 1])
+            k.at = at
+            if kind == 2 {
+                let at2 = k.put(shift((x + w * 1.5 + 0.2) * s, low, 0.0))
+                k.pinnacle2(w * 0.8, tall * 0.62, w * slim * 0.8, 2, 0.05, m.faces, h2 + 1, [METAL, h1 + 1])
+                k.at = at2
+            }
+        }
+    }
+    if kind == 2 { w * 1.9 + 0.2 } else { w + 0.15 }
+}
+fn Kit.steps2(mut k: Kit, wide: f32, low: f32, m: Mouth) {
+    if k.sheet.z < 33.5 { k.sheet = v3(1.1, -0.75, 33.5) }
+    for i in 0..2 {
+        let e = k.since()
+        let w = wide + 0.55 * f(i)
+        let y = low - 0.8 * f(i)
+        k.board([[v2(-w, y - 0.8), v2(w, y - 0.8), v2(w, y), v2(-w, y)]])
+        k.stack(e, 0.95 + 0.55 * f(i), 0.16, 0.05, [m.faces[0], METAL, m.faces[2], m.faces[4]])
+    }
+}
+fn trim_for(m: Mouth) -> [u32; 4] { [if m.faces[0] == BONE { METAL } else { BONE }, m.faces[2], m.faces[3], m.faces[4]] }
+
+fn Kit.hood(mut k: Kit, mut d: Dice, m: Mouth, sweep: bool, h1: u32, h2: u32) {
+    let rim: f32 = 1.05
+    let low = m.foot - 0.5
+    let a = k.since()
+    let whole = doorway(m.out + rim, m.big + rim, low, m.ys, 0, 0.0)
+    let line = [v2(p.x, p.y + m.ys) for p in arch(m.out + rim, (m.big + rim) / (m.out + rim), 26)]
+    let right: Vec<V2> = [line[i] for i in 0..27]
+    let top = line[26]
+    if sweep {
+        right = [line[i] for i in 0..16]
+        let p = line[15]
+        let way = line[15].sub(line[14]).norm()
+        let tip = v2(0.0, top.y + 2.0)
+        for i in 1..13 {
+            let t = f(i) / 12.0
+            let c1 = p.add(way.mul(2.6))
+            let c2 = v2(0.22, tip.y - 2.6)
+            let u = 1.0 - t
+            right.push(p.mul(u * u * u).add(c1.mul(3.0 * u * u * t)).add(c2.mul(3.0 * u * t * t)).add(tip.mul(t * t * t)))
+        }
+        top = tip
+        whole = [v2(m.out + rim, low)]
+        for q in right { whole.push(q) }
+        for i in 0..right.len() { let q = right[right.len() - 1 - i]; whole.push(v2(-q.x, q.y)) }
+        whole.push(v2(-m.out - rim, low))
+    }
+    let rings: Vec<Vec<V2>> = [whole.clone(), m.line(0.0)]
+    let mid = doorway(m.out + rim * 0.50, m.big + rim * 0.50, low + 0.6, m.ys, 0, 0.0)
+    let len = lengths(mid)
+    for p in even2(mid, (len[len.len() - 1] / 0.86).to_u64()) { if p.y > low + 0.8 { rings.push(foil2(p, 0.30, 4, PI * 0.25, 0.0, 5)) } }
+    if sweep { let y = m.tip() + rim + 0.55; rings.push(foil2(v2(0.0, y), 0.50, 3, PI * 0.5, 0.0, 7)) }
+    k.board(rings)
+    k.stack(a, 0.0, 0.17, 0.05, m.faces)
+    let b = k.since()
+    k.cutout([[v2(p.x * 0.985, p.y) for p in whole], m.line(0.2)])
+    k.ply(b, -1.2, h2 + 2, 0.0)
+    let c = k.since()
+    k.strip(right, false, 0.20)
+    let left: Vec<V2> = [v2(-p.x, p.y) for p in right]
+    k.strip(left, false, 0.20)
+    let n = 7 + d.pick(4)
+    let size = 5.8 / f(n)
+    k.crockets(right, n, 1.0, size)
+    k.crockets(left, n, -1.0, size)
+    k.board([finial2(v2(0.0, top.y - 0.15), v2(0.0, 1.0), if sweep { 0.95 } else { 1.10 })])
+    k.stack(c, 0.55, 0.15, 0.04, trim_for(m))
+    let tall = m.ys - low + d.span(0.4, 2.6)
+    let w = k.flank(mut d, m.out + rim, low, tall, m, h1, h2)
+    k.steps2(m.out + rim + w + 0.45, low, m)
+}
+
+fn Kit.gable2(mut k: Kit, mut d: Dice, m: Mouth, kind: u64, seed: u32, h1: u32, h2: u32) {
+    let low = m.foot - 0.5
+    let gw = m.out + 1.0
+    let apex: f32 = 10.6
+    let gy = m.ys + 1.4
+    let clear = m.line(0.75)
+    for _ in 0..40 {
+        let free = true
+        for p in clear { if p.y > gy && abs(p.x) > gw * (apex - p.y) / (apex - gy) { free = false } }
+        if free { break }
+        gy += 0.12
+    }
+    let a = k.since()
+    let whole: Vec<V2> = [v2(-gw, low), v2(gw, low), v2(gw, gy), v2(0.0, apex), v2(-gw, gy)]
+    let solid: Vec<Strip> = [Strip { p: m.line(0.0), ring: true, w: 0.34 }, Strip { p: whole.clone(), ring: true, w: 0.42 }]
+    let rings: Vec<Vec<V2>> = [whole.clone(), m.line(0.0)]
+    let eyes = piercings(kind, whole, solid, m.line(0.0), m.sun(), m.ys, mut rings)
+    k.board(rings)
+    k.stack(a, 0.0, 0.17, 0.05, m.faces)
+    let b = k.since()
+    k.cutout([[v2(-gw * 0.985, low), v2(gw * 0.985, low), v2(gw * 0.985, gy), v2(0.0, apex - 0.2), v2(-gw * 0.985, gy)], m.line(0.2)])
+    k.ply(b, -1.35, h2 + 2, 0.0)
+    k.fill_round(eyes, kind, 0.0, seed, m.faces, false, h1, h2)
+    let c = k.since()
+    let n = 7 + d.pick(4)
+    for s in [1.0f32, -1.0] {
+        let line: Vec<V2> = [v2((gw + 0.35) * s, gy - 0.35 * (apex - gy) / gw), v2(0.0, apex + 0.12)]
+        k.strip(line, false, 0.22)
+        k.crockets(line, n, s, 6.4 / f(n))
+    }
+    k.board([finial2(v2(0.0, apex - 0.1), v2(0.0, 1.0), 1.0)])
+    k.stack(c, 0.55, 0.15, 0.04, trim_for(m))
+    let form = d.pick(3)
+    let far = gw
+    let tall = gy - low
+    if form == 0 {
+        for i in 0..2 {
+            let w = 2.0 - 0.35 * f(i)
+            for s in [1.0f32, -1.0] { let at = k.put(shift(s * (far + w * 0.5 + 0.12), low, 0.1 - 0.12 * f(i))); k.pinnacle2(w, tall * (1.05 - 0.36 * f(i)), w * 2.9, 3 - i, 0.05, m.faces, h2 + 1, [METAL, h1 + 1]); k.at = at }
+            far += w + 0.2
+        }
+    } else {
+        let w: f32 = if form == 1 { 3.1 } else { 2.5 }
+        let floors = umax((tall / 2.7).to_u64(), 3)
+        for s in [1.0f32, -1.0] {
+            let q = k.since()
+            let t = Tower { x: s * (far + w * 0.60), y: low, w: w * 0.86, h: tall * if form == 1 { 0.86 } else { 1.02 }, s: w * d.span(2.3, 2.7), floors, top: form - 1, sharp: 1.8 }
+            k.tower(t, 0.07)
+            k.stack(q, 0.2, 0.17, 0.05, m.faces)
+            let e = k.since()
+            k.cutout([[v2(t.x - t.w * 0.45, low), v2(t.x + t.w * 0.45, low), v2(t.x + t.w * 0.45, low + t.h), v2(t.x - t.w * 0.45, low + t.h)]])
+            k.ply(e, -0.9, h2 + 3, 0.0)
+            let g = k.since()
+            for i in 0..floors + 1 { let y = low + t.w * 0.08 + (t.h - t.w * 0.1) * f(i) / f(floors); k.strip([v2(t.x - t.w * 0.62, y), v2(t.x + t.w * 0.62, y)], false, 0.10) }
+            k.stack(g, 0.42, 0.12, 0.03, [METAL, h1 + 1])
+        }
+        far += w * 1.08
+    }
+    k.steps2(far + 0.4, low, m)
+}
+
+fn Kit.girdle(mut k: Kit, m: Mouth, rim: f32, low: f32, h2: u32) {
+    let a = k.since()
+    let whole = doorway(m.out + rim, m.big + rim, low, m.ys, 0, 0.0)
+    let rings: Vec<Vec<V2>> = [whole.clone(), m.line(0.0)]
+    let mid = doorway(m.out + rim * 0.5, m.big + rim * 0.5, low + 0.6, m.ys, 0, 0.0)
+    let len = lengths(mid)
+    for p in even2(mid, (len[len.len() - 1] / 0.86).to_u64()) { if p.y > low + 0.8 { rings.push(foil2(p, rim * 0.29, 4, PI * 0.25, 0.0, 5)) } }
+    k.board(rings)
+    k.stack(a, 0.0, 0.17, 0.05, m.faces)
+    let b = k.since()
+    k.cutout([[v2(p.x * 0.985, p.y) for p in whole], m.line(0.2)])
+    k.ply(b, -1.2, h2 + 2, 0.0)
+}
+
+fn Kit.crown(mut k: Kit, mut d: Dice, m: Mouth, h0: u32, h1: u32, h2: u32) {
+    let rim: f32 = 1.0
+    let low = m.foot - 0.5
+    k.girdle(m, rim, low, h2)
+    let line = [v2(p.x, p.y + m.ys) for p in arch(m.out + rim, (m.big + rim) / (m.out + rim), 40)]
+    let len = lengths(line)
+    let long = len[len.len() - 1]
+    let n = 11 + 2 * d.pick(3)
+    let rows: u64 = 3
+    let shades: [u32; 3] = [m.faces[0], h1 + 1, h2 + 2]
+    let under: [u32; 3] = [m.faces[2], h1, h2 + 1]
+    let tall = d.span(1.55, 1.95)
+    for row in 0..rows {
+        let a = k.since()
+        let many = if row % 2 == 0 { n } else { n - 1 }
+        let g = long / f(n) * 0.5
+        for i in 0..many {
+            let q = along2(line, len, (f(i) + if row % 2 == 0 { 0.5 } else { 1.0 }) / f(n))
+            let out = q.1.left().mul(-1.0)
+            let e = q.1
+            let h = g * tall * (1.0 + 0.40 * f(row))
+            let p = q.0.sub(out.mul(0.25))
+            let w = g * 0.98
+            let hole = p.add(out.mul(h * 0.36))
+            k.board([[p.add(e.mul(w)), p.add(out.mul(h)), p.sub(e.mul(w))], foil2(hole, w * 0.36, 3 + row % 2, out.angle(), 0.0, 7)])
+            k.board([finial2(p.add(out.mul(h - 0.10)), out, g * 0.33)])
+            if row == 0 { continue }
+            for s in [1.0f32, -1.0] { k.crockets([p.add(e.mul(w * 0.5 * s)).add(out.mul(h * 0.5)), p.add(out.mul(h))], 2, -s, g * 0.17) }
+        }
+        k.stack(a, 0.30 - 0.55 * f(row), 0.15, 0.045, [shades[row], METAL, under[row]])
+    }
+    let c = k.since()
+    k.strip(line, false, 0.16)
+    k.stack(c, 0.62, 0.14, 0.03, [METAL, h0 + 1])
+    let tall2 = m.ys - low - d.span(0.2, 0.9)
+    let w = k.flank(mut d, m.out + rim, low, tall2, m, h1, h2)
+    k.steps2(m.out + rim + w + 0.45, low, m)
+}
+
+fn Kit.gate(mut k: Kit, mut d: Dice, m: Mouth, kind: u64, seed: u32, h1: u32, h2: u32) {
+    let low = m.foot - 0.5
+    let wide = m.out + 1.0
+    let top = m.tip() + 1.25
+    let a = k.since()
+    let whole: Vec<V2> = [v2(-wide, low), v2(wide, low), v2(wide, top), v2(-wide, top)]
+    let solid: Vec<Strip> = [Strip { p: m.line(0.0), ring: true, w: 0.34 }, Strip { p: whole.clone(), ring: true, w: 0.34 }]
+    let rings: Vec<Vec<V2>> = [whole.clone(), m.line(0.0)]
+    let eyes = piercings(kind, whole, solid, m.line(0.0), m.sun(), m.ys, mut rings)
+    k.board(rings)
+    k.stack(a, 0.0, 0.17, 0.05, m.faces)
+    let b = k.since()
+    k.cutout([[v2(-wide, low), v2(wide, low), v2(wide, top - 0.1), v2(-wide, top - 0.1)], m.line(0.2)])
+    k.ply(b, -1.35, h2 + 2, 0.0)
+    k.fill_round(eyes, kind, 0.0, seed, m.faces, false, h1, h2)
+    let p = k.since()
+    let n = 9 + 2 * d.pick(3)
+    let g = wide * 2.0 / f(n)
+    let high = g * 1.05
+    let wall: Vec<Vec<V2>> = [[v2(-wide, top - 0.05), v2(wide, top - 0.05), v2(wide, top + high), v2(-wide, top + high)]]
+    for i in 0..n { wall.push(foil2(v2(-wide + (f(i) + 0.5) * g, top + high * 0.5), g * 0.36, 4, PI * 0.25, 0.0, 6)) }
+    k.board(wall)
+    for i in 0..n {
+        let x = -wide + (f(i) + 0.5) * g
+        k.board([[v2(x - g * 0.46, top + high - 0.03), v2(x + g * 0.46, top + high - 0.03), v2(x, top + high + g * 0.95)], foil2(v2(x, top + high + g * 0.28), g * 0.15, 3, PI * 0.5, 0.0, 5)])
+        k.board([finial2(v2(x, top + high + g * 0.86), v2(0.0, 1.0), g * 0.24)])
+    }
+    k.stack(p, 0.34, 0.16, 0.045, [m.faces[0], METAL, m.faces[2], m.faces[3]])
+    let pb = k.since()
+    k.cutout([[v2(-wide, top), v2(wide, top), v2(wide, top + high * 0.96), v2(-wide, top + high * 0.96)]])
+    k.ply(pb, -0.55, h1 + 1, 0.0)
+    let c = k.since()
+    let y = top + high - 0.02
+    let mw = min(g * 1.46, (12.4 - y) / 2.75)
+    k.board([[v2(-mw, y), v2(mw, y), v2(0.0, y + mw * 1.55)], foil2(v2(0.0, y + mw * 0.45), mw * 0.31, 6, PI * 0.5, 0.0, 8)])
+    for s in [1.0f32, -1.0] { k.crockets([v2(mw * s, y), v2(0.0, y + mw * 1.55)], 4, s, mw * 0.16) }
+    k.board([finial2(v2(0.0, y + mw * 1.46), v2(0.0, 1.0), mw * 0.46)])
+    k.stack(c, 0.75, 0.15, 0.04, trim_for(m))
+    let w: f32 = 2.7
+    let tall = top + high * 0.4 - low
+    let floors = umax((tall / 2.9).to_u64(), 3)
+    for s in [1.0f32, -1.0] {
+        let q = k.since()
+        let t = Tower { x: s * (wide + w * 0.42), y: low, w: w * 0.86, h: tall, s: w * d.span(1.62, 1.86), floors, top: 0, sharp: 1.8 }
+        k.tower(t, 0.07)
+        k.stack(q, 0.95, 0.17, 0.05, m.faces)
+        let e = k.since()
+        k.cutout([[v2(t.x - t.w * 0.45, low), v2(t.x + t.w * 0.45, low), v2(t.x + t.w * 0.45, low + t.h), v2(t.x - t.w * 0.45, low + t.h)]])
+        k.ply(e, 0.05, h2 + 3, 0.0)
+        let l = k.since()
+        for i in 0..floors + 1 { let y1 = low + t.w * 0.08 + (t.h - t.w * 0.1) * f(i) / f(floors); k.strip([v2(t.x - t.w * 0.62, y1), v2(t.x + t.w * 0.62, y1)], false, 0.10) }
+        k.stack(l, 1.2, 0.12, 0.03, [METAL, h1 + 1])
+    }
+    k.steps2(wide + w * 0.95 + 0.3, low, m)
+}
+
+fn Kit.altar(mut k: Kit, mut d: Dice, m: Mouth, seed: u32, h0: u32, h1: u32, h2: u32) {
+    k.sheet = v3(2.0, -1.8, 35.4)
+    let rim: f32 = 0.95
+    let low = m.foot - 0.5
+    k.girdle(m, rim, low, h2)
+    let r = m.out + rim
+    let half = arch(r, (m.big + rim) / r, 26)
+    let top: Vec<V2> = [v2(r - half[i].x, half[i].y + m.ys) for i in 0..27]
+    let open = d.span(0.86, 1.06)
+    let kind = d.pick(3)
+    let line = [v2(p.x, p.y + m.ys) for p in half]
+    let c = k.since()
+    k.strip(line, false, 0.19)
+    let n = 7 + d.pick(3)
+    let right: Vec<V2> = [line[i] for i in 0..27]
+    let left: Vec<V2> = [v2(-p.x, p.y) for p in right]
+    k.crockets(right, n, 1.0, 5.4 / f(n))
+    k.crockets(left, n, -1.0, 5.4 / f(n))
+    k.board([finial2(v2(0.0, line[26].y - 0.15), v2(0.0, 1.0), 1.0)])
+    k.stack(c, 0.55, 0.15, 0.04, trim_for(m))
+    for s in [1.0f32, -1.0] {
+        let old = k.lean(Slant { o: v3(s * (r + 0.05), 0.0, 0.1), x: v3(cos(open), 0.0, s * sin(open)), y: v3(0.0, 1.0, 0.0) })
+        let a = k.since()
+        let whole: Vec<V2> = [v2(0.0, low), v2(r * s, low)]
+        for i in 0..27 { let p = top[26 - i]; whole.push(v2(p.x * s, p.y)) }
+        let rings: Vec<Vec<V2>> = [whole.clone()]
+        let edge: f32 = 0.52
+        let rows: u64 = if kind == 1 { 3 } else { 1 }
+        let many: u64 = if kind == 0 { 3 } else { 2 }
+        let one = (r - edge * 2.0 + 0.22) / f(many)
+        for i in 0..many {
+            let x0 = edge + one * f(i)
+            let x1 = x0 + one - 0.22
+            let w = (x1 - x0) * 0.5
+            let roof = min(through(top, x0), through(top, x1)) - edge
+            let floor_ = low + edge
+            for j in 0..rows {
+                let y0 = mix(floor_, roof + 0.3, f(j) / f(rows))
+                let y1 = mix(floor_, roof + 0.3, f(j + 1) / f(rows)) - 0.3
+                let eye = if kind == 2 { w * 0.92 } else { 0.0 }
+                let tall = y1 - y0 - eye * 2.2 - arch_rise(w, 1.7)
+                if tall < 0.4 { continue }
+                rings.push([v2((p.x + (x0 + x1) * 0.5) * s, p.y) for p in doorway(w, w * 1.7, y0, y0 + tall, 5, w * 0.22)])
+                if kind == 2 { rings.push(foil2(v2((x0 + x1) * 0.5 * s, y1 - eye), eye, 6, PI * 0.5, 0.0, 9)) }
+            }
+        }
+        k.board(rings)
+        k.stack(a, 0.0, 0.16, 0.045, m.faces)
+        let b = k.since()
+        k.cutout([[p.mul(1.0) for p in whole]])
+        k.ply(b, -1.0, h1 + 1, 0.0)
+        k.run_into(1, h2 + 3, v2(r * s, m.tip()), 1.0, 13.0)
+        let e = k.since()
+        let climb: Vec<V2> = [v2(p.x * s, p.y) for p in top]
+        k.strip(climb, false, 0.17)
+        k.strip([v2(r * s, low), v2(r * s, top[26].y)], false, 0.17)
+        k.strip([v2(0.0, low), v2(r * s, low)], false, 0.17)
+        k.crockets(climb, 6, -s, 0.72)
+        k.board([finial2(v2((r - 0.08) * s, top[26].y - 0.1), v2(0.0, 1.0), 0.72)])
+        k.stack(e, 0.42, 0.14, 0.035, trim_for(m))
+        k.slant = old
+    }
+    k.steps2(r + 0.1, low, m)
+    let _ = seed
+    let _ = h0
+}
+
+pub fn Kit.coffer(mut k: Kit, inner: f32, z0: f32, outer: f32, z1: f32, faces: [u32], seed: u32, h1: u32, h2: u32) {
+    k.sheet = v3(0.80, -0.95, 32.8)
+    let wide = sqrt((outer - inner) * (outer - inner) + (z1 - z0) * (z1 - z0))
+    let cut = hash2(seed, 0x71) % 3
+    let n = 13 + 2 * (hash2(seed, 0x72) % 4).to_u64()
+    for i in 0..4 {
+        let t = turn_z(f(i) * PI * 0.5)
+        let old = k.lean(slant3(t.point(v3(outer, -outer, z1)), t.point(v3(outer, outer, z1)), t.point(v3(inner, -inner, z0))))
+        let long = outer * 2.0
+        let side: Vec<V2> = [v2(0.0, 0.0), v2(long, 0.0), v2(outer + inner, wide), v2(outer - inner, wide)]
+        let a = k.since()
+        let rings: Vec<Vec<V2>> = [side.clone()]
+        let g = (inner * 2.0 - 0.1) / f(n)
+        for j in 0..n {
+            let x = outer - inner + 0.05 + (f(j) + 0.5) * g
+            if cut == 0 {
+                rings.push([v2(x + p.x, p.y) for p in opening(0.0, wide * 0.20, g * 0.34, wide * 0.60 - arch_rise(g * 0.34, 1.8), 1.8, 7)])
+            } else if cut == 1 {
+                rings.push(foil2(v2(x, wide * 0.5), min(g * 0.42, wide * 0.32), if j % 2 == 0 { 6 } else { 4 }, 0.0, 0.0, 6))
+            } else {
+                rings.push([v2(x, wide * 0.18), v2(x + g * 0.36, wide * 0.5), v2(x, wide * 0.82), v2(x - g * 0.36, wide * 0.5)])
+            }
+        }
+        k.board(rings)
+        k.ply(a, 0.0, faces[0], 0.0)
+        for l in 1..faces.len() {
+            let z = -0.14 * f(l)
+            let q = k.since()
+            let more: Vec<Vec<V2>> = [[v2(-z + 0.1, -z + 0.1), v2(long + z - 0.1, -z + 0.1), side[2], side[3]]]
+            for j in 1..rings.len() { more.push(rings[j].clone()) }
+            k.board(more)
+            k.ply(q, z, faces[l], 0.04 * f(l))
+        }
+        let b = k.since()
+        k.cutout([[v2(0.95, 0.95), v2(long - 0.95, 0.95), side[2], side[3]]])
+        k.ply(b, -0.85, h2 + 2, 0.0)
+        let c = k.since()
+        k.strip([v2(outer - inner, wide - 0.05), v2(outer + inner, wide - 0.05)], false, 0.10)
+        k.strip([v2(0.05, 0.06), v2(outer - inner, wide - 0.05)], false, 0.09)
+        k.strip([v2(long - 0.05, 0.06), v2(outer + inner, wide - 0.05)], false, 0.09)
+        k.ply(c, 0.12, if faces[0] == BONE { METAL } else { BONE }, 0.0)
+        k.slant = old
+    }
+    let r = k.since()
+    let e = outer + 0.06
+    k.strip([v2(-e, -e), v2(e, -e), v2(e, e), v2(-e, e)], true, 0.24)
+    k.ply(r, z1 + 0.24, if faces[0] == BONE { METAL } else { BONE }, 0.0)
+    k.ply(r, z1 + 0.10, METAL, 0.04)
+    k.ply(r, z1 - 0.04, h1 + 1, 0.02)
+}
+
+pub fn Kit.front(mut k: Kit, mut d: Dice, seed: u32, share: f32, h0: u32, h1: u32, h2: u32) -> Mouth {
+    let v = livery(d.pick(6), h0, h1)
+    let faces: [u32; 5] = [v[0], v[1], v[2], v[3], v[4]]
+    let sharp = d.span(1.04, 1.5)
+    if d.roll() < share {
+        let form = d.pick(6)
+        let out: f32 = [8.3f32, 8.3, 6.5, 7.7, 8.2, 5.5][form]
+        let tip: f32 = [8.8f32, 7.2, 5.0, 6.4, 4.0, 6.0][form] + d.sway(0.2)
+        let s = if form == 2 || form == 5 { sharp + 0.24 } else { sharp }
+        let foot: f32 = if form == 5 { -9.7 } else { -10.5 }
+        let m = Mouth { out, big: out * s, foot, ys: tip - arch_rise(out, s), alone: true, faces }
+        let kind = [0u64, 4, 1, 4][d.pick(4)]
+        let block = [0u64, 1, 2, 3, 4, 3][d.pick(6)]
+        match form {
+            0 => k.hood(mut d, m, false, h1, h2)
+            1 => k.hood(mut d, m, true, h1, h2)
+            2 => k.gable2(mut d, m, kind, seed, h1, h2)
+            3 => k.crown(mut d, m, h0, h1, h2)
+            4 => k.gate(mut d, m, block, seed, h1, h2)
+            _ => k.altar(mut d, m, seed, h0, h1, h2)
+        }
+        return m
+    }
+    let deep = d.roll() < 0.4
+    let side: f32 = if deep { 11.3 } else { 13.3 }
+    let out = d.span(0.72, 0.83) * side
+    let foot = 1.2 - side
+    let m = Mouth { out, big: out * sharp, foot, ys: side - 1.5 - arch_rise(out, sharp), alone: false, faces }
+    k.panel(m, side, [0u64, 0, 5, 7, 9, 11][d.pick(6)], [0u64, 1, 2, 3, 4, 2, 3][d.pick(7)], seed, h1, h2)
+    if deep {
+        let e = k.eye
+        let z1: f32 = 2.9
+        let s = (e.z - z1) / e.z
+        let flip = if faces[0] == BONE { [h0 + 1, METAL, BONE, h0] } else { [faces[0], faces[1], faces[2], faces[4]] }
+        k.coffer(side - 0.1, 0.5, 13.15 * s, z1, flip, seed, h1, h2)
+    }
+    m
+}
+pub fn Kit.paper(mut k: Kit, m: Mouth) {
+    let s = k.since()
+    let e = m.out + 1.4
+    let edge: Vec<V2> = [v2(-e, m.foot - 0.6), v2(e, m.foot - 0.6), v2(e, m.tip() + 0.9), v2(-e, m.tip() + 0.9)]
+    if m.alone { edge = m.line(0.1) }
+    k.cutout([[v2(-40.0, -40.0), v2(40.0, -40.0), v2(40.0, 40.0), v2(-40.0, 40.0)], edge])
+    k.ply(s, -2.0, WHITE, 0.0)
+}
+
+pub fn Kit.square_frame(mut k: Kit, mut d: Dice, seed: u32, h0: u32, h1: u32, h2: u32) {
+    let faces = livery(d.pick(6), h0, h1)
+    let deep = d.roll() < 0.4
+    let side: f32 = if deep { 11.4 } else { 13.4 }
+    let panel: Vec<V2> = [v2(-side, -side), v2(side, -side), v2(side, side), v2(-side, side)]
+    let clear: f32 = if deep { 0.965 } else { 0.905 }
+    let fr = k.since()
+    let rings: Vec<Vec<V2>> = [panel.clone(), [p.mul(clear) for p in panel]]
+    if !deep {
+        let edge = [p.mul(0.952) for p in panel]
+        edge.push(edge[0])
+        let cut = d.pick(3)
+        let l = lengths(edge)
+        for i in 0..100 {
+            let q = along2(edge, l, (f(i) + 0.5) / 100.0)
+            q.1 = if abs(q.0.x) > abs(q.0.y) { v2(0.0, 1.0) } else { v2(1.0, 0.0) }
+            if cut == 0 { rings.push(foil2(q.0, 0.36, 4, 0.0, 0.0, 6)) } else if cut == 1 { rings.push(foil2(q.0, if i % 2 == 0 { 0.40 } else { 0.22 }, if i % 2 == 0 { 6 } else { 4 }, 0.0, 0.0, 5)) } else if i % 2 == 0 { rings.push([p.add(q.0) for p in [q.1.mul(0.78), q.1.left().mul(0.36), q.1.mul(-0.78), q.1.left().mul(-0.36)]]) } else { rings.push(ring2(q.0.x, q.0.y, 0.17, 10)) }
+        }
+    }
+    k.board(rings)
+    k.stack(fr, 1.2, 0.17, 0.05, faces)
+    if deep {
+        let z1: f32 = 3.9
+        let slope: Vec<u32> = if faces[0] == BONE { [h0 + 1, METAL, BONE, h0] } else { [faces[0], faces[1], faces[2], faces[4]] }
+        k.coffer(side - 0.15, 1.3, 13.2 * (k.eye.z - z1) / k.eye.z, z1, slope, seed, h1, h2)
+    } else {
+        let fb = k.since()
+        k.cutout([panel.clone(), [p.mul(clear) for p in panel]])
+        k.ply(fb, 0.2, h2 + 2, 0.0)
+    }
+    let s = k.since()
+    k.cutout([[v2(-40.0, -40.0), v2(40.0, -40.0), v2(40.0, 40.0), v2(-40.0, 40.0)], [p.mul(0.985) for p in panel]])
+    k.ply(s, 0.02, WHITE, 0.0)
+}

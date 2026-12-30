@@ -1,0 +1,260 @@
+namespace ornament
+
+pub struct Strip { pub p: Vec<V2>, pub ring: bool, pub w: f32 }
+pub struct Cutout { pub rings: Vec<Vec<V2>> }
+
+@derive(Copy)
+pub struct Ply {
+    pub z: f32
+    pub dye: u32
+    pub look: u32 = CARD
+    pub dye2: u32 = 0
+    pub heart: V2 = V2 {}
+    pub near: f32 = 0.0
+    pub far: f32 = 1.0
+    pub s0: u32
+    pub s1: u32
+    pub c0: u32
+    pub c1: u32
+    pub grow: f32 = 0.0
+    pub part: u32
+    pub slant: u32 = 0
+}
+
+@derive(Copy)
+pub struct Slant { pub o: V3, pub x: V3, pub y: V3 }
+pub fn Slant.facing(s: Slant) -> V3 { s.x.cross(s.y).norm() }
+pub fn Slant.up(s: Slant, p: V2) -> V3 { s.o.go(s.x, p.x).go(s.y, p.y) }
+pub fn Slant.down(s: Slant, p: V3) -> V2 { let g = p.sub(s.o); v2(g.dot(s.x), g.dot(s.y)) }
+pub fn slant3(a: V3, b: V3, c: V3) -> Slant {
+    let x = b.sub(a).norm()
+    let n = b.sub(a).cross(c.sub(a)).norm()
+    Slant { o: a, x, y: n.cross(x) }
+}
+pub fn Kit.lean(mut k: Kit, s: Slant) -> u32 {
+    let old = k.slant
+    k.slants.push(s)
+    k.slant = k.slants.len().to_u32()
+    old
+}
+@derive(Copy)
+struct Ray { e: V3, n: V3, top: f32 }
+fn Ply.ray(q: Ply, s: Slant, e: V3) -> Ray { let n = s.facing(); Ray { e, n, top: s.o.go(n, q.z).sub(e).dot(n) } }
+@inline(always)
+fn Ray.at(r: Ray, x: f32, y: f32) -> f32 {
+    let d = (x - r.e.x) * r.n.x + (y - r.e.y) * r.n.y - r.e.z * r.n.z
+    if abs(d) < 0.000001 { 1.0 } else { r.top / d }
+}
+
+pub const PLIED: u32 = 0xa0000000
+
+@derive(Copy)
+pub struct Since { pub s: u32, pub c: u32 }
+pub fn Kit.since(k: Kit) -> Since { Since { s: k.strips.len().to_u32(), c: k.cutouts.len().to_u32() } }
+
+pub fn Kit.strip(mut k: Kit, p: [V2], ring: bool, w: f32) { k.strips.push(Strip { p: [k.at.point(q.at(0.0)).flat2() for q in p], ring, w: w * k.at.x.len() }) }
+pub fn Kit.cutout(mut k: Kit, rings: [Vec<V2>]) { k.cutouts.push(Cutout { rings: [[k.at.point(q.at(0.0)).flat2() for q in r] for r in rings] }) }
+@inline(always) pub fn V3.flat2(p: V3) -> V2 { v2(p.x, p.y) }
+
+pub fn Kit.ply(mut k: Kit, a: Since, z: f32, dye: u32, grow: f32) {
+    let b = k.since()
+    k.plies.push(Ply { z, dye, s0: a.s, s1: b.s, c0: a.c, c1: b.c, grow, part: k.fresh(), slant: k.slant })
+}
+pub fn Kit.stack(mut k: Kit, a: Since, z: f32, gap: f32, grow: f32, dyes: [u32]) {
+    for i in 0..dyes.len() { k.ply(a, z - gap * f(i), dyes[i], grow * f(i)) }
+}
+pub fn Kit.run_into(mut k: Kit, n: u64, dye2: u32, heart: V2, near: f32, far: f32) {
+    let m = k.plies.len()
+    for i in m - n..m { k.plies[i] = Ply { dye2, heart, near, far, ..k.plies[i] } }
+}
+
+@inline(always)
+pub fn seen_from(e: V3, p: V3) -> V3 {
+    if e.z <= 0.0 { return p }
+    let k = e.z / (e.z - p.z)
+    v3(e.x + (p.x - e.x) * k, e.y + (p.y - e.y) * k, p.z)
+}
+pub fn Kit.look_through(mut k: Kit) {
+    let e = k.eye
+    if e.z <= 0.0 { return }
+    for i in 0..k.tris.len() { let t = k.tris[i]; k.tris[i] = Tri { a: seen_from(e, t.a), b: seen_from(e, t.b), c: seen_from(e, t.c), ..t } }
+}
+
+fn Ply.lay(q: Ply, k: Kit, name: u32, mut face: Vec<u32>, mut z: Vec<f32>, fr: Frame) {
+    if q.slant > 0 { q.lay_leaning(k, name, mut face, mut z, fr); return }
+    let e = k.eye
+    let s = if e.z > 0.0 { e.z / (e.z - q.z) } else { 1.0 }
+    let o = v2(fr.cx + (e.x - e.x * s) * fr.ppm, fr.cy - (e.y - e.y * s) * fr.ppm)
+    let m = s * fr.ppm
+    let v = q.z * fr.ppm
+    let wide = f(fr.w)
+    let high = f(fr.h)
+    for i in q.s0..q.s1 {
+        let l = k.strips[i.to_u64()]
+        let r = max((l.w + q.grow) * m, 0.5)
+        let n = l.p.len()
+        for j in 0..if l.ring { n } else { n - 1 } {
+            let a0 = l.p[j]
+            let b0 = l.p[if j + 1 == n { 0 } else { j + 1 }]
+            let a = v2(o.x + a0.x * m, o.y - a0.y * m)
+            let b = v2(o.x + b0.x * m, o.y - b0.y * m)
+            let y0 = max(std.f32.ceil(min(a.y, b.y) - r - 0.5), 0.0)
+            let y1 = min(std.f32.floor(max(a.y, b.y) + r - 0.5), high - 1.0)
+            if y0 > y1 || max(a.x, b.x) + r < 0.0 || min(a.x, b.x) - r > wide { continue }
+            let d = b.sub(a)
+            let long = d.len()
+            let side = if long > 0.0001 { v2(-d.y, d.x).mul(r / long) } else { V2 {} }
+            let steep = if abs(d.y) > 0.0001 { 1.0 / d.y } else { 0.0 }
+            let y = y0
+            while y <= y1 {
+                let m2 = y + 0.5
+                let lo: f32 = 1.0e9
+                let hi: f32 = -1.0e9
+                let da = m2 - a.y
+                if da * da < r * r { let h = sqrt(r * r - da * da); lo = min(lo, a.x - h); hi = max(hi, a.x + h) }
+                let db = m2 - b.y
+                if db * db < r * r { let h = sqrt(r * r - db * db); lo = min(lo, b.x - h); hi = max(hi, b.x + h) }
+                if steep != 0.0 {
+                    let t = (m2 - a.y - side.y) * steep
+                    if t >= 0.0 && t <= 1.0 { let x = a.x + side.x + d.x * t; lo = min(lo, x); hi = max(hi, x) }
+                    let u = (m2 - a.y + side.y) * steep
+                    if u >= 0.0 && u <= 1.0 { let x = a.x - side.x + d.x * u; lo = min(lo, x); hi = max(hi, x) }
+                }
+                if lo <= hi {
+                    let x0 = max(std.f32.ceil(lo - 0.5), 0.0)
+                    let x1 = min(std.f32.floor(hi - 0.5), wide - 1.0)
+                    if x0 <= x1 {
+                        let at = y.to_u64() * fr.w
+                        for x in at + x0.to_u64()..at + x1.to_u64() + 1 { if v > z[x] { z[x] = v; face[x] = name } }
+                    }
+                }
+                y += 1.0
+            }
+        }
+    }
+    let runs = Runs { cross: [], count: [], out: [] }
+    for i in q.c0..q.c1 {
+        runs.between(k.cutouts[i.to_u64()].rings, o, m, wide, high)
+        for r in runs.out { let at = r.0.to_u64() * fr.w; for x in at + r.1.to_u64()..at + r.2.to_u64() + 1 { if v > z[x] { z[x] = v; face[x] = name } } }
+    }
+}
+
+struct Runs { cross: Vec<(u32, f32)>, count: Vec<u32>, out: Vec<(u32, u32, u32)> }
+fn Runs.between(mut g: Runs, rings: [Vec<V2>], o: V2, m: f32, wide: f32, high: f32) {
+    g.cross.clear()
+    g.out.clear()
+    let top = high.to_u64()
+    let end: u64 = 0
+    for ring in rings {
+        let n = ring.len()
+        for j in 0..n {
+            let a0 = ring[j]
+            let b0 = ring[if j + 1 == n { 0 } else { j + 1 }]
+            let a = v2(o.x + a0.x * m, o.y - a0.y * m)
+            let b = v2(o.x + b0.x * m, o.y - b0.y * m)
+            if a.y > b.y { let t = a; a = b; b = t }
+            let y0 = max(std.f32.ceil(a.y - 0.5), 0.0)
+            let y1 = min(std.f32.ceil(b.y - 0.5) - 1.0, high - 1.0)
+            if y0 > y1 { continue }
+            let run = (b.x - a.x) / (b.y - a.y)
+            let y = y0
+            while y <= y1 { g.cross.push((y.to_u32(), a.x + (y + 0.5 - a.y) * run)); y += 1.0 }
+            top = umin(top, y0.to_u64())
+            end = umax(end, y1.to_u64() + 1)
+        }
+    }
+    if g.cross.len() == 0 { return }
+    let rows = end - top
+    g.count.clear()
+    for _ in 0..rows + 1 { g.count.push(0) }
+    for c in g.cross { let r = c.0.to_u64() - top + 1; g.count[r] = g.count[r] + 1 }
+    for r in 0..rows { g.count[r + 1] = g.count[r + 1] + g.count[r] }
+    let xs = Vec.filled<f32>(g.cross.len(), 0.0)
+    let fill = g.count.clone()
+    for c in g.cross { let r = c.0.to_u64() - top; xs[fill[r].to_u64()] = c.1; fill[r] = fill[r] + 1 }
+    for r in 0..rows {
+        let lo = g.count[r].to_u64()
+        let hi = g.count[r + 1].to_u64()
+        for i1 in lo + 1..umax(hi, lo + 1) {
+            let x = xs[i1]
+            let j = i1
+            while j > lo && xs[j - 1] > x { xs[j] = xs[j - 1]; j -= 1 }
+            xs[j] = x
+        }
+        let j = lo
+        while j + 1 < hi {
+            let x0 = max(std.f32.ceil(xs[j] - 0.5), 0.0)
+            let x1 = min(std.f32.floor(xs[j + 1] - 0.5), wide - 1.0)
+            if x0 <= x1 { g.out.push(((r + top).to_u32(), x0.to_u32(), x1.to_u32())) }
+            j += 2
+        }
+    }
+}
+
+fn Ply.lay_leaning(q: Ply, k: Kit, name: u32, mut face: Vec<u32>, mut z: Vec<f32>, fr: Frame) {
+    let s = k.slants[q.slant.to_u64() - 1]
+    let e = k.eye
+    let ray = q.ray(s, e)
+    let lift_ = s.facing().mul(q.z)
+    let o = v2(fr.cx, fr.cy)
+    let runs = Runs { cross: [], count: [], out: [] }
+    let each = 1.0 / fr.ppm
+    for i in q.s0..q.s1 {
+        let l = k.strips[i.to_u64()]
+        let r = max(l.w + q.grow, 0.5 * each)
+        let n = l.p.len()
+        for j in 0..if l.ring { n } else { n - 1 } {
+            let a = l.p[j]
+            let b = l.p[if j + 1 == n { 0 } else { j + 1 }]
+            let d = b.sub(a)
+            let long = d.len()
+            if long < 0.00001 { continue }
+            let u = d.mul(r / long)
+            let v = u.left()
+            let bar: Vec<V2> = [a.add(v), a.add(v.mul(0.7)).sub(u.mul(0.7)), a.sub(u), a.sub(v.mul(0.7)).sub(u.mul(0.7)), a.sub(v), b.sub(v), b.sub(v.mul(0.7)).add(u.mul(0.7)), b.add(u), b.add(v.mul(0.7)).add(u.mul(0.7)), b.add(v)]
+            let seen: Vec<Vec<V2>> = [[seen_from(e, s.up(p).add(lift_)).flat2() for p in bar]]
+            runs.between(seen, o, fr.ppm, f(fr.w), f(fr.h))
+            runs.lay(ray, name, mut face, mut z, fr)
+        }
+    }
+    for i in q.c0..q.c1 {
+        let seen: Vec<Vec<V2>> = [[seen_from(e, s.up(p).add(lift_)).flat2() for p in r] for r in k.cutouts[i.to_u64()].rings]
+        runs.between(seen, o, fr.ppm, f(fr.w), f(fr.h))
+        runs.lay(ray, name, mut face, mut z, fr)
+    }
+}
+fn Runs.lay(g: Runs, ray: Ray, name: u32, mut face: Vec<u32>, mut z: Vec<f32>, fr: Frame) {
+    let each = 1.0 / fr.ppm
+    for r in g.out {
+        let at = r.0.to_u64() * fr.w
+        let y = (fr.cy - r.0.to_f32() - 0.5) * each
+        for x in r.1..r.2 + 1 {
+            let v = (ray.e.z - ray.e.z * ray.at((x.to_f32() + 0.5 - fr.cx) * each, y)) * fr.ppm
+            let i = at + x.to_u64()
+            if v > z[i] { z[i] = v; face[i] = name }
+        }
+    }
+}
+
+fn Ply.spot(q: Ply, k: Kit, fr: Frame, x: u64, y: u64) -> Spot {
+    let e = k.eye
+    if q.slant > 0 {
+        let s2 = k.slants[q.slant.to_u64() - 1]
+        let sx = (f(x) + 0.5 - fr.cx) / fr.ppm
+        let sy = (fr.cy - f(y) - 0.5) / fr.ppm
+        let t = q.ray(s2, e).at(sx, sy)
+        let at = v3(e.x + (sx - e.x) * t, e.y + (sy - e.y) * t, e.z - e.z * t)
+        let n2 = s2.facing()
+        if n2.z < 0.0 { n2 = n2.mul(-1.0) }
+        let g = s2.down(at)
+        let b2 = if q.dye2 > 0 { sat((g.sub(q.heart).len() - q.near) / (q.far - q.near)) } else { 0.0 }
+        return Spot { deep: 100.0 - at.z, n: n2, grain: g, part: q.part, look: q.look, dye: q.dye, dye2: q.dye2, blend: b2, round: false, fine: 1.0 }
+    }
+    let s = if e.z > 0.0 { (e.z - q.z) / e.z } else { 1.0 }
+    let px = (f(x) + 0.5 - fr.cx) / fr.ppm
+    let py = (fr.cy - f(y) - 0.5) / fr.ppm
+    let p = v2(e.x + (px - e.x) * s, e.y + (py - e.y) * s)
+    let n = v3(0.0, 0.0, 1.0)
+    let blend = if q.dye2 > 0 { sat((p.sub(q.heart).len() - q.near) / (q.far - q.near)) } else { 0.0 }
+    Spot { deep: 100.0 - q.z, n, grain: p, part: q.part, look: q.look, dye: q.dye, dye2: q.dye2, blend, round: false, fine: 1.0 }
+}

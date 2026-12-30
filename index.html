@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Paper Gothic</title>
+<meta name="description" content="Gothic cathedrals, windows, vaults, roses, and labyrinths of cut and folded paper. Each one is thought up from a number and drawn in ink and watercolor while you watch.">
+<meta name="theme-color" content="#f0e6d3">
+<link rel="icon" type="image/png" sizes="192x192" href="page/icon.png">
+<link rel="apple-touch-icon" href="page/icon.png">
+<link rel="canonical" href="https://kevintngo.github.io/gothic-ornament/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Paper Gothic">
+<meta property="og:title" content="Paper Gothic">
+<meta property="og:description" content="Gothic buildings and patterns of cut and folded paper. Every number is another piece, drawn in ink and watercolor while you watch.">
+<meta property="og:url" content="https://kevintngo.github.io/gothic-ornament/">
+<meta property="og:image" content="https://kevintngo.github.io/gothic-ornament/page/share.jpg">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A cathedral, a rose, and other gothic pieces of cut paper, drawn in ink and strong colors">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preload" as="script" href="page/pen.js">
+<link rel="stylesheet" href="page/gothic.css">
+</head>
+<body>
+<canvas id="sheet" aria-hidden="true"></canvas>
+<main>
+  <div id="top">
+    <header>
+      <h1>Paper Gothic</h1>
+      <p>Every number is another piece, cut from paper and drawn in ink.</p>
+    </header>
+    <div id="aids">
+      <button type="button" class="plain" id="still">Stop motion</button>
+      <button type="button" class="plain" id="help" aria-haspopup="dialog">Help</button>
+    </div>
+  </div>
+  <div id="piece">
+    <div id="place" role="img" aria-label="A gothic piece of cut paper" aria-busy="true">
+      <svg id="wait" viewBox="0 0 120 150" aria-hidden="true">
+        <path pathLength="1" d="M14 146V70C14 38 40 14 60 4c20 10 46 34 46 66v76z"/>
+        <path pathLength="1" d="M26 146V74c0-26 20-44 34-54 14 10 34 28 34 54v72"/>
+        <path pathLength="1" d="M60 146V96M60 96c0-12-10-20-17-25-7 5-17 13-17 25m34 0c0-12 10-20 17-25 7 5 17 13 17 25"/>
+        <circle pathLength="1" cx="60" cy="56" r="13"/>
+      </svg>
+    </div>
+    <p id="caption"><span id="name"></span><span id="news" role="status"></span></p>
+  </div>
+  <section id="desk" aria-labelledby="desk-title">
+    <h2 id="desk-title" class="unseen">Choose and draw</h2>
+    <div id="kinds" role="group" aria-label="Kind of piece"></div>
+    <div id="go">
+      <button type="button" class="card" id="back" aria-label="Back" title="Back" aria-disabled="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 5 3.5 12 10 19M4 12h16"/></svg></button>
+      <button type="button" class="card" id="new">Draw another</button>
+      <button type="button" class="card" id="closer" aria-label="Look closer" title="Look closer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.6 15.6 21 21M17.5 10.5a7 7 0 1 1-14 0 7 7 0 0 1 14 0M7.5 10.5h6"/><path class="plus" d="M10.5 7.5v6"/></svg></button>
+    </div>
+    <div id="pad" role="group" aria-label="Move around the drawing" hidden>
+      <button type="button" data-move="-1 0" aria-label="Left" title="Left"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <button type="button" data-move="0 -1" aria-label="Up" title="Up"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 15l7-7 7 7"/></svg></button>
+      <button type="button" data-move="0 1" aria-label="Down" title="Down"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg></button>
+      <button type="button" data-move="1 0" aria-label="Right" title="Right"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+      <button type="button" data-zoom="0.7" aria-label="Zoom out" title="Zoom out"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+      <button type="button" data-zoom="1.43" aria-label="Zoom in" title="Zoom in"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></button>
+    </div>
+    <div id="more">
+      <form id="ask" novalidate>
+        <label for="number">Number</label>
+        <input id="number" type="text" inputmode="numeric" enterkeyhint="go" autocomplete="off" maxlength="11" title="Any whole number from 1 to 999,999,999">
+        <button>Go</button>
+      </form>
+      <button type="button" class="plain" id="save">Save</button>
+      <button type="button" class="plain" id="link">Share</button>
+    </div>
+  </section>
+  <p id="spoken" class="unseen" role="status"></p>
+  <noscript><p id="without">This page needs JavaScript to draw.</p></noscript>
+</main>
+<dialog id="guide" aria-labelledby="guide-title">
+  <div id="guide-top">
+    <h2 id="guide-title">Help</h2>
+    <button type="button" class="plain" id="shut">Close</button>
+  </div>
+  <div id="guide-text" tabindex="0" autofocus role="region" aria-labelledby="guide-title">
+    <p>Each piece here is made up from a number, then drawn while you watch. The same number always gives the same piece.</p>
+    <h3>Draw a piece</h3>
+    <ul>
+      <li><b>Draw another</b> makes a new piece. <b>Back</b>, the arrow, shows the one before it.</li>
+      <li>To get only one kind, choose its name, such as <b>City</b>. <b>Any</b> gives you all of them.</li>
+      <li>To see a piece again, type its number and press <b>Go</b>. You can use any whole number from 1 to 999,999,999.</li>
+    </ul>
+    <h3>Look closer</h3>
+    <ul>
+      <li>Click or tap the drawing to look closer. Do it again to step back.</li>
+      <li>Drag to move. Scroll or pinch to zoom.</li>
+      <li>You can do all of this with buttons, too. Press <b>Look closer</b>, the magnifying glass, to show them.</li>
+    </ul>
+    <h3>Keep or share a piece</h3>
+    <ul>
+      <li><b>Save</b> gives you the piece as a large picture.</li>
+      <li><b>Share</b> gives you a link to it.</li>
+    </ul>
+    <h3>Stop motion</h3>
+    <p><b>Stop motion</b> shows each piece at once and keeps it still. The page remembers your choice.</p>
+    <h3>Keys</h3>
+    <dl>
+      <div><dt>Right arrow</dt><dd>Draw another</dd></div>
+      <div><dt>Left arrow</dt><dd>Back</dd></div>
+      <div><dt>Escape</dt><dd>Step back from the drawing</dd></div>
+    </dl>
+    <p>After you press <b>Look closer</b>, the arrow keys move the drawing, and plus and minus zoom.</p>
+    <h3>The nine kinds</h3>
+    <dl id="kinds-told"></dl>
+    <h3>About</h3>
+    <p>Code in the <a href="https://github.com/anomalyco/blood">Blood language</a> makes up every piece and plans each line and color. No photos and no picture generators were used. The code is free to use: <a href="https://github.com/kevintngo/gothic-ornament">Paper Gothic on GitHub</a>.</p>
+  </div>
+</dialog>
+<script src="page/gothic.js"></script>
+</body>
+</html>

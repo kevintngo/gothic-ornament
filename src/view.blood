@@ -1,0 +1,76 @@
+namespace ornament
+
+pub const EYE: V3 = V3 { x: 0.0, y: 0.0, z: -1.0 }
+pub const RIGHT: V3 = V3 { x: 1.0, y: 0.0, z: 0.0 }
+pub const UP: V3 = V3 { x: 0.0, y: 1.0, z: 0.0 }
+
+@derive(Copy)
+pub struct Frame { pub w: u64, pub h: u64, pub ppm: f32, pub cx: f32, pub cy: f32 }
+
+pub fn Frame.world(fr: Frame, px: f32, py: f32) -> V3 {
+    RIGHT.mul((px - fr.cx) / fr.ppm).go(UP, (fr.cy - py) / fr.ppm).go(EYE, -100.0)
+}
+
+@derive(Copy)
+pub struct Spot {
+    pub deep: f32
+    pub n: V3
+    pub grain: V2
+    pub part: u32
+    pub look: u32
+    pub dye: u32
+    pub dye2: u32
+    pub blend: f32
+    pub round: bool
+    pub fine: f32
+}
+
+pub fn look_once(r: Relief, kit: Kit, fr: Frame) -> Vec<Spot> needs { std.tasks.Tasks } {
+    let blank = Spot { deep: -1.0, n: V3 {}, grain: V2 {}, part: 0, look: 0, dye: 0, dye2: 0, blend: 0.0, round: false, fine: 1.0 }
+    let out = Vec.filled<Spot>(fr.w * fr.h, blank)
+    let each = 1.0 / fr.ppm
+    std.tasks.par_for_chunks_mut(mut out, fr.w * 8, { b, mut rows =>
+        for i in 0..rows.len() {
+            let at = b * 8 * fr.w + i
+            let id = r.face[at]
+            if id == NONE { continue }
+            let x = i % fr.w
+            let y = b * 8 + i / fr.w
+            if id >= PLIED { rows[i] = kit.plies[(id - PLIED).to_u64()].spot(kit, fr, x, y); continue }
+            rows[i] = describe(kit.tris[id.to_u64()], v3((f(x) + 0.5 - fr.cx) * each, (fr.cy - f(y) - 0.5) * each, r.z[at] * each))
+        }
+    })
+    size_up(mut out)
+    out
+}
+
+fn size_up(mut spots: Vec<Spot>) needs { std.tasks.Tasks } {
+    let top: u32 = 0
+    for s in spots { if s.part > top { top = s.part } }
+    let seen = Vec.filled<u32>(top.to_u64() + 1, 0)
+    for s in spots { if s.deep >= 0.0 { seen[s.part.to_u64()] = seen[s.part.to_u64()] + 1 } }
+    std.tasks.par_for_chunks_mut(mut spots, 65536, { _, mut run =>
+        for i in 0..run.len() {
+            let s = run[i]
+            if s.deep >= 0.0 { run[i] = Spot { fine: mix(0.56, 1.0, step(40.0, 420.0, sqrt(seen[s.part.to_u64()].to_f32()))), ..s } }
+        }
+    })
+}
+
+fn describe(t: Tri, p: V3) -> Spot {
+    let bx = t.b.x - t.a.x
+    let by = t.b.y - t.a.y
+    let cx = t.c.x - t.a.x
+    let cy = t.c.y - t.a.y
+    let inv = 1.0 / (bx * cy - cx * by)
+    let u = sat(((p.x - t.a.x) * cy - cx * (p.y - t.a.y)) * inv)
+    let v = min(sat((bx * (p.y - t.a.y) - (p.x - t.a.x) * by) * inv), 1.0 - u)
+    let w = 1.0 - u - v
+    let n = t.na.mul(w).go(t.nb, u).go(t.nc, v).norm()
+    let face = t.b.sub(t.a).cross(t.c.sub(t.a))
+    if face.z < 0.0 { face = face.mul(-1.0) }
+    if n.dot(face) < 0.0 { n = n.mul(-1.0) }
+    let grain = v2(t.ua.x * w + t.ub.x * u + t.uc.x * v, t.ua.y * w + t.ub.y * u + t.uc.y * v)
+    let round = t.na.dot(t.nb) < 0.99999 || t.nb.dot(t.nc) < 0.99999
+    Spot { deep: 100.0 - p.z, n, grain, part: t.part, look: t.look, dye: t.dye, dye2: t.dye2, blend: t.blend.x * w + t.blend.y * u + t.blend.z * v, round, fine: 1.0 }
+}

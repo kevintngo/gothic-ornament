@@ -1,0 +1,81 @@
+namespace ornament
+
+pub const WHITE: u32 = 1
+pub const BONE: u32 = 66
+pub const METAL: u32 = 68
+pub const A0: u32 = 70
+pub const B0: u32 = 75
+pub const C0: u32 = 80
+pub const C4: u32 = 84
+pub const SOOT: u32 = 89
+pub const RUN1: u32 = 96
+pub const RUN2: u32 = 112
+pub const RUN3: u32 = 128
+pub const RUN4: u32 = 144
+pub const RUN5: u32 = 160
+pub const DYES: u32 = 176
+
+@inline(always) pub fn ink_for(dye: u32) -> u32 { INKS + dye }
+@inline(always) pub fn glint_for(dye: u32) -> u32 { INKS + DYES + dye }
+
+pub const INKS: u32 = 12
+
+pub struct Colors {
+    pub looks: Vec<Look>
+    pub paints: Vec<V3>
+    pub glints: Vec<V3>
+    pub inks: Vec<V3>
+    night: Vec<bool>
+    night_look: Vec<bool>
+}
+pub fn Colors.new() -> Colors {
+    let paints = Vec.filled<V3>(DYES.to_u64(), v3(1.0, 1.0, 1.0))
+    let looks = all_looks()
+    let c = Colors { looks, paints, glints: Vec.filled<V3>(DYES.to_u64(), V3 {}), inks: [], night: [], night_look: [] }
+    c.stir()
+    c
+}
+const NIGHT: f32 = 0.030
+@inline(always) pub fn shine_of(c: V3) -> f32 { c.x * 0.30 + c.y * 0.59 + c.z * 0.11 }
+fn darker(c: V3) -> V3 {
+    let q = v3(c.x * c.x * c.x, c.y * c.y * c.y, c.z * c.z * c.z)
+    let k = 0.062 / max(q.x, max(q.y, q.z))
+    v3(q.x * k + 0.006, q.y * k + 0.005, q.z * k + 0.006)
+}
+fn paler(c: V3) -> V3 {
+    let k = 1.0 / max(c.x, max(c.y, max(c.z, 0.0001)))
+    c.mul(k).lerp(v3(1.0, 0.95, 0.86), 0.22).mul(0.66)
+}
+fn gleam(c: V3) -> V3 { c.lerp(paler(c), 0.26) }
+pub fn Colors.stir(mut c: Colors) {
+    c.inks.clear()
+    for i in 0..INKS { c.inks.push(ink_color(i)) }
+    for p in c.paints { c.inks.push(darker(p)) }
+    for i in 0..c.paints.len() { c.inks.push(if c.glints[i].x > 0.0 { c.glints[i] } else { gleam(c.paints[i]) }) }
+    for l in c.looks { c.inks.push(paler(l.wash)) }
+    c.night = [shine_of(p) < NIGHT for p in c.paints]
+    c.night_look = [shine_of(l.wash) < NIGHT for l in c.looks]
+}
+@inline(always)
+pub fn Colors.dark(c: Colors, look: u32, dye: u32) -> bool { if dye > 0 { c.night[dye.to_u64()] } else { c.night_look[look.to_u64()] } }
+@inline(always)
+pub fn Colors.glint(look: u32, dye: u32) -> u32 { if dye > 0 { glint_for(dye) } else { INKS + 2 * DYES + look } }
+
+pub fn Colors.run(mut c: Colors, first: u32, stops: [(f32, V3)]) {
+    let n = stops.len()
+    for i in 0..16 {
+        let t = (f(i) + 0.5) / 16.0
+        let v = stops[n - 1].1
+        for j in 0..n - 1 {
+            let q = stops[n - 2 - j]
+            let z = stops[n - 1 - j]
+            if t < z.0 { v = thick(q.1, z.1, sat((t - q.0) / (z.0 - q.0))) }
+        }
+        c.paints[first.to_u64() + i] = v
+        c.glints[first.to_u64() + i] = gleam(v)
+    }
+}
+pub fn thick(a: V3, b: V3, t: f32) -> V3 {
+    v3(std.f32.pow(a.x, 1.0 - t) * std.f32.pow(b.x, t), std.f32.pow(a.y, 1.0 - t) * std.f32.pow(b.y, t), std.f32.pow(a.z, 1.0 - t) * std.f32.pow(b.z, t))
+}
+@inline(always) pub fn along_run(first: u32, t: f32) -> u32 { first + umin((sat(t) * 15.99).to_u64(), 15).to_u32() }
